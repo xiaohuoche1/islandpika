@@ -610,7 +610,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 
 - (void)registerCandidate:(UIView *)view {
     if (![view isKindOfClass:[UIView class]]) return;
-    if ([self.pets containsObject:view] || view == self.simulatedIslandView) return;
+    if ([(NSArray *)self.pets containsObject:view] || view == self.simulatedIslandView) return;
     if (![self.candidates containsObject:view]) {
         [self.candidates addObject:view];
     }
