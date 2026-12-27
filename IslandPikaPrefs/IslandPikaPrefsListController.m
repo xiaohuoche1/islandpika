@@ -289,6 +289,16 @@ didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> 
     [self showMessage:@"自定义图片已清除，恢复默认皮卡丘。" title:@"已清除"];
 }
 
+#pragma mark - 测试
+
+- (void)testNotifyPet:(PSSpecifier *)specifier {
+    // 发一条 Darwin 通知给 SpringBoard，让「通知叼信」立刻跑一趟，
+    // 不用等真通知也能验证动画。
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                         (__bridge CFStringRef)@"com.jiboteng.islandpika/test",
+                                         NULL, NULL, YES);
+}
+
 #pragma mark - 底部入口
 
 - (void)addSource:(PSSpecifier *)specifier {
