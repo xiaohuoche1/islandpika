@@ -61,11 +61,11 @@ jobs:
             echo "== 转二进制 plist: $filter"
             plutil -convert binary1 "$filter"
 
-            # 设置 bundle 控制器重签
+            # 设置 bundle 控制器：编译期已由 CODESIGN_FLAGS 带 entitlements 签名，这里只做检查
             local prefbin
             prefbin=$(find /tmp/fix/root -path '*PreferenceBundles*' -name 'IslandPikaPrefs' -type f | head -1)
-            echo "== 重签设置包: $prefbin"
-            ldid -S entitlements/IslandPikaPrefs.entitlements "$prefbin"
+            echo "== 设置包二进制: $prefbin"
+            ldid -e "$prefbin" | head -20 || echo "WARN: 读不到 entitlements"
 
             sudo chown -R 0:0 /tmp/fix/root || chown -R 0:0 /tmp/fix/root
 
