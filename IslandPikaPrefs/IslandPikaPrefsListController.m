@@ -52,8 +52,7 @@ static const int kIPCustomImageDirectoryCount = 2;
     if ([version isEqualToString:@"1.6.0"]) {
         return @[ @"无灵动岛机型上的模拟岛改成真的胶囊圆角了，不再是黑方块",
                   @"新增「自动避让」：横屏、游戏里自动收起宠物和边框，退出立刻回来，不动你的开关",
-                  @"横屏（相机、视频、横屏游戏）和前台是游戏都算，判断不出应用时按横屏走",
-                  @"新增「恢复默认设置」按钮：开关和数值一键回默认，自定义图片保留" ];
+                  @"横屏（相机、视频、横屏游戏）和前台是游戏都算，判断不出应用时按横屏走" ];
     }
     if ([version isEqualToString:@"1.5.0"]) {
         return @[ @"四个新玩法做进这一个插件里，开关都在本页：锁屏充电宠物、灵动岛律动边框、桌面乱跑宠物、通知叼信",
@@ -306,50 +305,6 @@ didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> 
 }
 
 #pragma mark - 底部入口
-
-- (void)resetAllSettings:(PSSpecifier *)specifier {
-    NSDictionary *defaults = @{
-        @"enabled": @YES,
-        @"pikachuEnabled": @YES,
-        @"pigEnabled": @NO,
-        @"useCustomImage": @NO,
-        @"lapsPerSecond": @0.3,
-        @"sizeMultiplier": @1.0,
-        @"interactive": @YES,
-        @"chargingSleep": @YES,
-        @"musicBoost": @YES,
-        @"notificationPeek": @YES,
-        @"chargePet": @NO,
-        @"chargePetSize": @1.0,
-        @"chargePetPercent": @YES,
-        @"islandGlow": @NO,
-        @"glowFlow": @YES,
-        @"glowBars": @YES,
-        @"glowWidth": @3.0,
-        @"glowIntensity": @1.0,
-        @"glowSpeed": @1.0,
-        @"desktopPet": @NO,
-        @"desktopPetSize": @1.0,
-        @"desktopPetSpeed": @1.0,
-        @"desktopPetTap": @YES,
-        @"notifyPet": @NO,
-        @"notifyPetSize": @1.0,
-        @"notifyPetFromRight": @NO,
-        @"simulatedIsland": @YES,
-        @"avoidLandscape": @YES,
-        @"avoidGame": @YES,
-    };
-    for (NSString *key in defaults) {
-        CFPreferencesSetAppValue((__bridge CFStringRef)key,
-                                 (__bridge CFPropertyListRef)defaults[key],
-                                 (__bridge CFStringRef)kIPDomain);
-    }
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kIPDomain);
-    [self postPreferencesChanged];
-    [self reloadSpecifiers];
-    [self showMessage:@"开关和数值都回到默认了，自定义图片还留着（想清掉用上面的「清除自定义图片」）。"
-                 title:@"已恢复默认设置"];
-}
 
 - (void)addSource:(PSSpecifier *)specifier {
     NSString *encoded = [kIPRepoURLString stringByAddingPercentEncodingWithAllowedCharacters:

@@ -574,22 +574,6 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>恢复默认</string>
-			<key>footerText</key>
-			<string>把开关和数值一键回到出厂默认；自定义图片保留，想清掉用上面「清除自定义图片」。</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>label</key>
-			<string>恢复默认设置</string>
-			<key>action</key>
-			<string>resetAllSettings:</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
 			<string>其他</string>
 		</dict>
 		<dict>
