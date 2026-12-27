@@ -32,7 +32,7 @@
 			<key>label</key>
 			<string>自定义图片</string>
 			<key>footerText</key>
-			<string>从相册选择一张图片后，宠物会换成你的图片。建议用透明底 PNG，效果最好。</string>
+			<string>点「从相册选择图片」打开系统相册。如果相册在这个界面打不开，就在「照片」里长按图片选「拷贝」，再点「从剪贴板使用图片」。建议用透明底 PNG。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -54,7 +54,15 @@
 			<key>label</key>
 			<string>从相册选择图片</string>
 			<key>action</key>
-			<string>chooseCustomImage</string>
+			<string>chooseCustomImage:</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>label</key>
+			<string>从剪贴板使用图片</string>
+			<key>action</key>
+			<string>usePastedImage:</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -62,7 +70,7 @@
 			<key>label</key>
 			<string>清除自定义图片</string>
 			<key>action</key>
-			<string>clearCustomImage</string>
+			<string>clearCustomImage:</string>
 		</dict>
 		<dict>
 			<key>cell</key>

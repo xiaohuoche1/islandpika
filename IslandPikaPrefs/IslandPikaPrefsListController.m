@@ -2,6 +2,7 @@
 #import "Preferences/PSSpecifier.h"
 #import <UIKit/UIKit.h>
 #import <notify.h>
+#import <PhotosUI/PhotosUI.h>
 
 static NSString * const kIPDomain = @"com.jiboteng.islandpika";
 static NSString * const kIPNotification = @"com.jiboteng.islandpika/preferences.changed";
@@ -16,7 +17,8 @@ static NSString * const kIPCustomImageDirectories[] = {
 static const int kIPCustomImageDirectoryCount = 2;
 
 @interface IslandPikaPrefsListController () <UIImagePickerControllerDelegate,
-                                             UINavigationControllerDelegate>
+                                             UINavigationControllerDelegate,
+                                             PHPickerViewControllerDelegate>
 @end
 
 @implementation IslandPikaPrefsListController
@@ -56,75 +58,113 @@ static const int kIPCustomImageDirectoryCount = 2;
 
 #pragma mark - 自定义图片
 
-- (void)chooseCustomImage:(PSSpecifier *)specifier {
-    if (![UIImagePickerController isSourceTypeAvailable:
-            UIImagePickerControllerSourceTypePhotoLibrary]) {
-        [self showMessage:@"这台设备现在打不开相册。" title:@"无法选择图片"];
+- (void)applyCustomImage:(UIImage *)image {
+    if (!image) {
+        [self showMessage:@"没有读到这张图片，换一张试试。" title:@"设置失败"];
         return;
     }
 
-    UIImagePickerController *picker = [[UIImagePickerController alloc] init];
-    picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
-    picker.allowsEditing = YES;
-    picker.delegate = self;
-    [self presentViewController:picker animated:YES completion:nil];
+    UIImage *resized = [self resizedImage:image maxDimension:512.0];
+    NSData *pngData = UIImagePNGRepresentation(resized);
+    if (!pngData) {
+        [self showMessage:@"这张图片转不了 PNG，换一张试试。" title:@"设置失败"];
+        return;
+    }
+
+    NSFileManager *fileManager = [NSFileManager defaultManager];
+    NSError *error = nil;
+    BOOL saved = NO;
+    for (int i = 0; i < kIPCustomImageDirectoryCount && !saved; i++) {
+        NSString *directory = kIPCustomImageDirectories[i];
+        [fileManager createDirectoryAtPath:directory
+               withIntermediateDirectories:YES
+                                attributes:nil
+                                     error:NULL];
+        NSString *path = [directory stringByAppendingPathComponent:@"custom.png"];
+        saved = [pngData writeToFile:path options:NSDataWritingAtomic error:&error];
+    }
+
+    if (!saved) {
+        NSString *message = error.localizedDescription ?: @"图片没存进去，请检查存储空间后重试。";
+        [self showMessage:message title:@"设置失败"];
+        return;
+    }
+
+    [self setPreferenceValue:@YES forKey:@"useCustomImage"];
+    [self showMessage:@"已经换成你的图片了。回桌面看灵动岛，宠物会绕着边框跑。"
+                title:@"设置成功"];
 }
 
-- (UIImage *)resizedImage:(UIImage *)image maxDimension:(CGFloat)maxDimension {
-    CGSize size = image.size;
-    if (size.width <= 0 || size.height <= 0) return image;
-    CGFloat scale = MIN(1.0, maxDimension / MAX(size.width, size.height));
-    if (scale >= 1.0) return image;
+- (void)chooseCustomImage:(PSSpecifier *)specifier {
+    // 设置 App 进程里 UIImagePickerController 常被沙盒/TCC 拦住，优先用
+    // 跨进程的 PHPicker（系统相册选择器跑在独立进程里，不需要相册权限）。
+    Class phpickerClass = NSClassFromString(@"PHPickerViewController");
+    if (phpickerClass) {
+        @try {
+            PHPickerConfiguration *configuration = [[PHPickerConfiguration alloc] init];
+            configuration.filter = [PHPickerFilter imagesFilter];
+            configuration.selectionLimit = 1;
+            PHPickerViewController *picker =
+                [[phpickerClass alloc] initWithConfiguration:configuration];
+            picker.delegate = self;
+            [self presentViewController:picker animated:YES completion:nil];
+            return;
+        } @catch (__unused NSException *exception) {
+            // 落到下面的老选择器
+        }
+    }
 
-    CGSize targetSize = CGSizeMake(MAX(1.0, floor(size.width * scale)),
-                                   MAX(1.0, floor(size.height * scale)));
-    UIGraphicsBeginImageContextWithOptions(targetSize, NO, 1.0);
-    [image drawInRect:CGRectMake(0, 0, targetSize.width, targetSize.height)];
-    UIImage *resized = UIGraphicsGetImageFromCurrentImageContext();
-    UIGraphicsEndImageContext();
-    return resized ?: image;
+    if (![UIImagePickerController isSourceTypeAvailable:
+            UIImagePickerControllerSourceTypePhotoLibrary]) {
+        [self showMessage:@"这台设备现在打不开相册，可以用下面的「从剪贴板使用图片」。"
+                    title:@"无法选择图片"];
+        return;
+    }
+
+    @try {
+        UIImagePickerController *picker = [[UIImagePickerController alloc] init];
+        picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
+        picker.allowsEditing = YES;
+        picker.delegate = self;
+        [self presentViewController:picker animated:YES completion:nil];
+    } @catch (__unused NSException *exception) {
+        [self showMessage:@"系统相册在这个界面打不开，请用下面的「从剪贴板使用图片」。"
+                    title:@"无法选择图片"];
+    }
+}
+
+- (void)picker:(PHPickerViewController *)picker
+    didFinishPicking:(NSArray<PHPickerResult *> *)results {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+    PHPickerResult *result = results.firstObject;
+    if (!result) return;
+
+    NSItemProvider *provider = result.itemProvider;
+    [provider loadObjectOfClass:[UIImage class]
+              completionHandler:^(__kindof id<NSItemProviderReading> object, NSError *error) {
+        UIImage *image = [object isKindOfClass:[UIImage class]] ? (UIImage *)object : nil;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self applyCustomImage:image];
+        });
+    }];
+}
+
+- (void)usePastedImage:(PSSpecifier *)specifier {
+    UIImage *image = [UIPasteboard generalPasteboard].image;
+    if (!image) {
+        [self showMessage:@"剪贴板里没有图片。先在「照片」里长按图片选「拷贝」，再回来点这一行。"
+                    title:@"剪贴板是空的"];
+        return;
+    }
+    [self applyCustomImage:image];
 }
 
 - (void)imagePickerController:(UIImagePickerController *)picker
 didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> *)info {
     UIImage *image = info[UIImagePickerControllerEditedImage]
         ?: info[UIImagePickerControllerOriginalImage];
-
     [picker dismissViewControllerAnimated:YES completion:^{
-        if (!image) {
-            [self showMessage:@"没有读到这张图片，换一张试试。" title:@"设置失败"];
-            return;
-        }
-
-        UIImage *resized = [self resizedImage:image maxDimension:512.0];
-        NSData *pngData = UIImagePNGRepresentation(resized);
-        if (!pngData) {
-            [self showMessage:@"这张图片转不了 PNG，换一张试试。" title:@"设置失败"];
-            return;
-        }
-
-        NSFileManager *fileManager = [NSFileManager defaultManager];
-        NSError *error = nil;
-        BOOL saved = NO;
-        for (int i = 0; i < kIPCustomImageDirectoryCount && !saved; i++) {
-            NSString *directory = kIPCustomImageDirectories[i];
-            [fileManager createDirectoryAtPath:directory
-                   withIntermediateDirectories:YES
-                                    attributes:nil
-                                         error:NULL];
-            NSString *path = [directory stringByAppendingPathComponent:@"custom.png"];
-            saved = [pngData writeToFile:path options:NSDataWritingAtomic error:&error];
-        }
-
-        if (!saved) {
-            NSString *message = error.localizedDescription ?: @"图片没存进去，请检查存储空间后重试。";
-            [self showMessage:message title:@"设置失败"];
-            return;
-        }
-
-        [self setPreferenceValue:@YES forKey:@"useCustomImage"];
-        [self showMessage:@"已经换成你的图片了。回桌面看灵动岛，宠物会绕着边框跑。"
-                    title:@"设置成功"];
+        [self applyCustomImage:image];
     }];
 }
 
