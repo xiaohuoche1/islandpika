@@ -76,6 +76,24 @@ static void IPLoadCustomImageIfNeeded(BOOL force) {
     gIPCustomImage = image;
 }
 
+static id IPPrefValue(NSString *key) {
+    // 优先走 cfprefsd（和设置 App 写入的完全同一个域，不依赖 plist 是否已落盘）
+    id value = nil;
+    CFPropertyListRef copied = CFPreferencesCopyAppValue((__bridge CFStringRef)key,
+                                                        (__bridge CFStringRef)kIPPreferencesDomain);
+    if (copied) {
+        value = (__bridge_transfer id)copied;
+    }
+    if (!value) {
+        // 兜底：直接读 plist（有些越狱环境 cfprefsd 还没刷新）
+        NSDictionary *filePrefs = [NSDictionary dictionaryWithContentsOfFile:kIPPreferencesPath];
+        if ([filePrefs isKindOfClass:[NSDictionary class]]) {
+            value = filePrefs[key];
+        }
+    }
+    return value;
+}
+
 static void IPReloadPreferences(void) {
     NSNumber *enabled = IPPrefValue(@"enabled");
     NSNumber *pikachu = IPPrefValue(@"pikachuEnabled");
