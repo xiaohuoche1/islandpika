@@ -1,9 +1,14 @@
 #import "IslandPikaPrefsListController.h"
-#import "Preferences/PSTableCell.h"
+#import "Preferences/PSSpecifier.h"
 #import <notify.h>
 
 static NSString *const kIPPrefsDomain = @"com.jiboteng.islandpika";
 static NSString *const kIPPrefsNotification = @"com.jiboteng.islandpika/preferences.changed";
+
+// PSButtonCell 是系统 Preferences 里的标准行类型，这里按名字声明常量。
+static NSString *const kIPButtonCell = @"PSButtonCell";
+
+#pragma mark - 主页面
 
 @implementation IslandPikaPrefsListController
 
@@ -16,76 +21,97 @@ static NSString *const kIPPrefsNotification = @"com.jiboteng.islandpika/preferen
 
 @end
 
-#pragma mark - 分段选择单元
+#pragma mark - 档位选择页（用系统 PSButtonCell 行，点一行就写入）
 
-@interface IPSegmentCell : PSTableCell
+@interface IPLevelController : PSListController
+- (NSString *)prefsKey;
+- (NSArray<NSString *> *)levelTitles;
 @end
 
-@implementation IPSegmentCell {
-    UILabel *_titleLabel;
-    UISegmentedControl *_segment;
-    NSString *_prefsKey;
-}
+@implementation IPLevelController
 
-- (instancetype)initWithStyle:(UITableViewCellStyle)style
-              reuseIdentifier:(NSString *)reuseIdentifier
-                    specifier:(id)specifier {
-    self = [super initWithStyle:style reuseIdentifier:reuseIdentifier specifier:specifier];
-    if (self) {
-        self.selectionStyle = UITableViewCellSelectionStyleNone;
-
-        id label = [specifier propertyForKey:@"label"];
-        id key = [specifier propertyForKey:@"key"];
-        id options = [specifier propertyForKey:@"options"];
-        _prefsKey = [key isKindOfClass:[NSString class]] ? [key copy] : nil;
-
-        _titleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
-        _titleLabel.text = [label isKindOfClass:[NSString class]] ? label : @"";
-        _titleLabel.font = [UIFont systemFontOfSize:17.0];
-        [self.contentView addSubview:_titleLabel];
-
-        NSArray *titles = [options isKindOfClass:[NSArray class]] ? options : @[];
-        _segment = [[UISegmentedControl alloc] initWithItems:titles];
-        _segment.selectedSegmentIndex = [self currentIndexWithCount:titles.count];
-        [_segment addTarget:self
-                     action:@selector(segmentChanged:)
-           forControlEvents:UIControlEventValueChanged];
-        [self.contentView addSubview:_segment];
-    }
-    return self;
-}
-
-- (NSInteger)currentIndexWithCount:(NSUInteger)count {
-    if (_prefsKey.length == 0 || count == 0) return 0;
-    CFPropertyListRef value = CFPreferencesCopyAppValue((__bridge CFStringRef)_prefsKey,
+- (NSInteger)currentLevel {
+    CFPropertyListRef value = CFPreferencesCopyAppValue((__bridge CFStringRef)[self prefsKey],
                                                         (__bridge CFStringRef)kIPPrefsDomain);
-    NSInteger index = value ? [(__bridge NSNumber *)value integerValue] : 1;
+    NSInteger level = value ? [(__bridge NSNumber *)value integerValue] : 1;
     if (value) CFRelease(value);
-    if (index < 0 || index >= (NSInteger)count) index = 0;
-    return index;
+    if (level < 0 || level >= (NSInteger)[self levelTitles].count) level = 1;
+    return level;
 }
 
-- (void)layoutSubviews {
-    [super layoutSubviews];
-    CGRect bounds = self.contentView.bounds;
-    CGFloat padding = 16.0;
-    CGFloat segmentWidth = MIN(CGRectGetWidth(bounds) * 0.56, 232.0);
-    _titleLabel.frame = CGRectMake(padding, 0.0,
-                                   CGRectGetWidth(bounds) - segmentWidth - padding * 2.0,
-                                   CGRectGetHeight(bounds));
-    _segment.frame = CGRectMake(CGRectGetWidth(bounds) - segmentWidth - padding,
-                                (CGRectGetHeight(bounds) - 32.0) / 2.0,
-                                segmentWidth, 32.0);
-}
-
-- (void)segmentChanged:(UISegmentedControl *)sender {
-    if (_prefsKey.length == 0) return;
-    NSInteger index = sender.selectedSegmentIndex;
-    CFPreferencesSetAppValue((__bridge CFStringRef)_prefsKey,
-                             (__bridge CFPropertyListRef)@(index),
+- (void)writeLevel:(NSInteger)level {
+    CFPreferencesSetAppValue((__bridge CFStringRef)[self prefsKey],
+                             (__bridge CFPropertyListRef)@(level),
                              (__bridge CFStringRef)kIPPrefsDomain);
     CFPreferencesAppSynchronize((__bridge CFStringRef)kIPPrefsDomain);
     notify_post(kIPPrefsNotification.UTF8String);
 }
 
+- (id)specifiers {
+    if (_specifiers != nil) return _specifiers;
+
+    NSMutableArray *list = [NSMutableArray array];
+    PSSpecifier *group = [PSSpecifier groupSpecifierWithName:nil];
+    if (group) [list addObject:group];
+
+    NSArray<NSString *> *titles = [self levelTitles];
+    NSInteger current = [self currentLevel];
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        NSString *title = titles[i];
+        if ((NSInteger)i == current) {
+            title = [@"✓ " stringByAppendingString:title];
+        }
+        PSSpecifier *row = [PSSpecifier preferenceSpecifierNamed:title
+                                                         target:self
+                                                            set:NULL
+                                                            get:NULL
+                                                         detail:nil
+                                                           cell:kIPButtonCell
+                                                           edit:nil];
+        [row setProperty:@(i) forKey:@"level"];
+        [row setProperty:@YES forKey:@"enabled"];
+        [row setButtonAction:@selector(rowTapped:)];
+        [list addObject:row];
+    }
+
+    _specifiers = [list retain];
+    return _specifiers;
+}
+
+- (void)rowTapped:(PSSpecifier *)specifier {
+    NSNumber *level = [specifier propertyForKey:@"level"];
+    if (![level isKindOfClass:[NSNumber class]]) return;
+    [self writeLevel:level.integerValue];
+    [self reloadSpecifiers];
+}
+
+- (NSString *)prefsKey { return @"speedLevel"; }
+- (NSArray<NSString *> *)levelTitles { return @[]; }
+
 @end
+
+@implementation IPSpeedController
+
+- (NSString *)prefsKey { return @"speedLevel"; }
+
+- (NSArray<NSString *> *)levelTitles {
+    return @[@"慢悠悠", @"正常", @"快跑", @"闪电冲刺"];
+}
+
+@end
+
+@implementation IPSizeController
+
+- (NSString *)prefsKey { return @"sizeLevel"; }
+
+- (NSArray<NSString *> *)levelTitles {
+    return @[@"小", @"正常", @"大", @"特大"];
+}
+
+@end
+
+// 防止两个 detail 控制器类被链接器当死代码裁掉
+__attribute__((used)) static void IPKeepDetailControllers(void) {
+    (void)[IPSpeedController class];
+    (void)[IPSizeController class];
+}

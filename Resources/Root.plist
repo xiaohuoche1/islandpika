@@ -2,8 +2,6 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>title</key>
-	<string>灵动岛皮卡丘</string>
 	<key>items</key>
 	<array>
 		<dict>
@@ -13,6 +11,8 @@
 			<string>皮卡丘</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -23,8 +23,6 @@
 			<string>enabled</string>
 			<key>label</key>
 			<string>上岛奔跑</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -34,41 +32,23 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>IPSegmentCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<integer>1</integer>
-			<key>key</key>
-			<string>speedLevel</string>
+			<string>PSLinkCell</string>
+			<key>detail</key>
+			<string>IPSpeedController</string>
+			<key>isController</key>
+			<true/>
 			<key>label</key>
 			<string>跑步快慢</string>
-			<key>options</key>
-			<array>
-				<string>慢悠悠</string>
-				<string>正常</string>
-				<string>快跑</string>
-				<string>闪电冲刺</string>
-			</array>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>IPSegmentCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<integer>1</integer>
-			<key>key</key>
-			<string>sizeLevel</string>
+			<string>PSLinkCell</string>
+			<key>detail</key>
+			<string>IPSizeController</string>
+			<key>isController</key>
+			<true/>
 			<key>label</key>
 			<string>皮卡丘大小</string>
-			<key>options</key>
-			<array>
-				<string>小</string>
-				<string>正常</string>
-				<string>大</string>
-				<string>特大</string>
-			</array>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -89,5 +69,7 @@
 			<string>适配 iOS 16.0–17.3.1 灵动岛机型</string>
 		</dict>
 	</array>
+	<key>title</key>
+	<string>灵动岛皮卡丘</string>
 </dict>
 </plist>
