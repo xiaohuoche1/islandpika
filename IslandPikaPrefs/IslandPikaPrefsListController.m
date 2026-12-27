@@ -58,6 +58,21 @@ static const int kIPCustomImageDirectoryCount = 2;
 
 #pragma mark - 自定义图片
 
+- (UIImage *)resizedImage:(UIImage *)image maxDimension:(CGFloat)maxDimension {
+    CGSize size = image.size;
+    if (size.width <= 0 || size.height <= 0) return image;
+    CGFloat scale = MIN(1.0, maxDimension / MAX(size.width, size.height));
+    if (scale >= 1.0) return image;
+
+    CGSize targetSize = CGSizeMake(MAX(1.0, floor(size.width * scale)),
+                                   MAX(1.0, floor(size.height * scale)));
+    UIGraphicsBeginImageContextWithOptions(targetSize, NO, 1.0);
+    [image drawInRect:CGRectMake(0, 0, targetSize.width, targetSize.height)];
+    UIImage *resized = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return resized ?: image;
+}
+
 - (void)applyCustomImage:(UIImage *)image {
     if (!image) {
         [self showMessage:@"没有读到这张图片，换一张试试。" title:@"设置失败"];
