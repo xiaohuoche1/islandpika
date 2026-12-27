@@ -574,23 +574,9 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>恢复模式</string>
+			<string>恢复默认</string>
 			<key>footerText</key>
-			<string>打开后所有宠物、边框、叼信立刻停下并藏起来，你的图片和数值都不动；出问题先开这个，桌面就不会被拖累。连续三次异常启动会自动进入。</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>恢复模式（全部玩法暂停）</string>
-			<key>key</key>
-			<string>recoveryMode</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<false/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<string>把开关和数值一键回到出厂默认；自定义图片保留，想清掉用上面「清除自定义图片」。</string>
 		</dict>
 		<dict>
 			<key>cell</key>

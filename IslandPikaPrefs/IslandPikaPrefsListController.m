@@ -53,9 +53,7 @@ static const int kIPCustomImageDirectoryCount = 2;
         return @[ @"无灵动岛机型上的模拟岛改成真的胶囊圆角了，不再是黑方块",
                   @"新增「自动避让」：横屏、游戏里自动收起宠物和边框，退出立刻回来，不动你的开关",
                   @"横屏（相机、视频、横屏游戏）和前台是游戏都算，判断不出应用时按横屏走",
-                  @"新增「恢复模式」：一键把全部玩法藏起来、动画停掉，图片和数值都保留，桌面立马干净",
-                  @"连续三次异常启动会自动进恢复模式，先保住桌面",
-                  @"新增「恢复默认设置」按钮，开关和数值一键回默认，自定义图片保留" ];
+                  @"新增「恢复默认设置」按钮：开关和数值一键回默认，自定义图片保留" ];
     }
     if ([version isEqualToString:@"1.5.0"]) {
         return @[ @"四个新玩法做进这一个插件里，开关都在本页：锁屏充电宠物、灵动岛律动边框、桌面乱跑宠物、通知叼信",
@@ -124,27 +122,6 @@ static const int kIPCustomImageDirectoryCount = 2;
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
     [self showUpdateNoticeIfNeeded];
-    [self showAutoRecoveredNoticeIfNeeded];
-}
-
-- (void)showAutoRecoveredNoticeIfNeeded {
-    CFPropertyListRef copied = CFPreferencesCopyAppValue(
-        (__bridge CFStringRef)@"autoRecovered", (__bridge CFStringRef)kIPDomain);
-    NSNumber *flag = copied ? (__bridge_transfer NSNumber *)copied : nil;
-    if (![flag isKindOfClass:[NSNumber class]] || !flag.boolValue) return;
-
-    CFPreferencesSetAppValue((__bridge CFStringRef)@"autoRecovered",
-                             (__bridge CFBooleanRef)kCFBooleanFalse,
-                             (__bridge CFStringRef)kIPDomain);
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kIPDomain);
-    [self reloadSpecifiers];
-
-    // 更新提示可能正在弹，隔一会儿再弹，别抢同一个 present
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.2 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        [self showMessage:@"检测到连续几次启动都没撑住，插件已自动切到恢复模式，所有宠物先停下，桌面可以正常用。\n确认没问题后，把「恢复模式」关掉就能继续玩。"
-                     title:@"已自动进入恢复模式"];
-    });
 }
 
 - (void)showMessage:(NSString *)message title:(NSString *)title {
@@ -361,8 +338,6 @@ didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> 
         @"simulatedIsland": @YES,
         @"avoidLandscape": @YES,
         @"avoidGame": @YES,
-        @"recoveryMode": @NO,
-        @"bootStreak": @0,
     };
     for (NSString *key in defaults) {
         CFPreferencesSetAppValue((__bridge CFStringRef)key,

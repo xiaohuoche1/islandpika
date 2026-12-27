@@ -113,7 +113,6 @@ static void IPReloadPreferences(void) {
     NSNumber *notificationPeek = IPPrefValue(@"notificationPeek");
     NSNumber *avoidLandscape = IPPrefValue(@"avoidLandscape");
     NSNumber *avoidGame = IPPrefValue(@"avoidGame");
-    NSNumber *recoveryMode = IPPrefValue(@"recoveryMode");
 
     gIPEnabled = [enabled isKindOfClass:[NSNumber class]] ? enabled.boolValue : YES;
     gIPPikachu = [pikachu isKindOfClass:[NSNumber class]] ? pikachu.boolValue : YES;
@@ -138,8 +137,6 @@ static void IPReloadPreferences(void) {
         ? avoidLandscape.boolValue : YES;
     gIPAvoidGame = [avoidGame isKindOfClass:[NSNumber class]]
         ? avoidGame.boolValue : YES;
-    gIPRecoveryMode = [recoveryMode isKindOfClass:[NSNumber class]]
-        ? recoveryMode.boolValue : NO;
     IPLoadCustomImageIfNeeded(NO);
 }
 
@@ -153,11 +150,10 @@ static void IPPreferencesChanged(CFNotificationCenterRef center,
     });
 }
 
-#pragma mark - 自动规避（横屏 / 游戏）与恢复模式
+#pragma mark - 自动规避（横屏 / 游戏）
 
 static BOOL gIPAvoidLandscape = YES;
 static BOOL gIPAvoidGame = YES;
-static BOOL gIPRecoveryMode = NO;
 
 typedef id (*IPAnyIMP)(id, SEL);
 typedef BOOL (*IPFlagIMP)(id, SEL);
@@ -184,15 +180,6 @@ static BOOL IPAnyBool(id target, SEL selector, BOOL *outValue) {
     } @catch (__unused NSException *exception) {
         return NO;
     }
-}
-
-// 只有 SpringBoard 这一个进程写这几个键，走 cfprefsd 就够，不用再读 plist 兜底
-static void IPWritePref(NSString *key, id value) {
-    if (!key) return;
-    CFPreferencesSetAppValue((__bridge CFStringRef)key,
-                             (__bridge CFPropertyListRef)value,
-                             (__bridge CFStringRef)kIPPreferencesDomain);
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kIPPreferencesDomain);
 }
 
 // 横屏：主屏宽 > 高。SpringBoard 的 bounds 会随方向交换，比读状态栏方向更稳，
@@ -291,9 +278,8 @@ static NSString *IPFrontmostApp(BOOL *outIsGame) {
     return result;
 }
 
-// 所有宠物/边框/叼信的总闸：恢复模式一刀切，然后是横屏、游戏
+// 所有宠物/边框/叼信的总闸：横屏、游戏，命中就整体收起
 static BOOL IPShouldSuppress(void) {
-    if (gIPRecoveryMode) return YES;
     if (gIPAvoidLandscape && IPIsLandscape()) return YES;
     if (gIPAvoidGame) {
         BOOL isGame = NO;
@@ -919,8 +905,6 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 - (void)scanForCandidates;
 - (void)scanView:(UIView *)view depth:(NSUInteger)depth;
 - (void)handleNotificationPeek;
-- (void)bootGuardBegin;
-- (void)bootGuardMarkStable:(NSTimer *)timer;
 @end
 
 @implementation IPManager
@@ -1098,34 +1082,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
                                                           userInfo:nil
                                                            repeats:YES];
     }
-    [self bootGuardBegin];
     [self scanForCandidates];
-}
-
-#pragma mark - 启动守护（连续异常启动 -> 自动恢复模式）
-
-- (void)bootGuardBegin {
-    NSNumber *streakValue = IPPrefValue(@"bootStreak");
-    NSInteger streak = [streakValue isKindOfClass:[NSNumber class]]
-        ? streakValue.integerValue : 0;
-    streak += 1;
-    IPWritePref(@"bootStreak", @(streak));
-    if (streak >= 3) {
-        // 连续三次都没撑到稳定时间就重启：认为插件在把你送进重启循环，
-        // 自动进恢复模式，先保住桌面可用。
-        IPWritePref(@"recoveryMode", @YES);
-        IPWritePref(@"autoRecovered", @YES);
-        gIPRecoveryMode = YES;
-    }
-    [NSTimer scheduledTimerWithTimeInterval:90.0
-                                     target:self
-                                   selector:@selector(bootGuardMarkStable:)
-                                   userInfo:nil
-                                    repeats:NO];
-}
-
-- (void)bootGuardMarkStable:(NSTimer *)timer {
-    IPWritePref(@"bootStreak", @0);
 }
 
 - (void)registerCandidate:(UIView *)view {
@@ -1353,7 +1310,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         return;
     }
 
-    // 恢复模式 / 横屏 / 游戏：立刻全部收起，并且把逐帧动画停掉。
+    // 横屏 / 游戏：立刻全部收起，并且把逐帧动画停掉。
     // scanTimer 每秒会检查一次，条件解除就重新开起来。
     if (IPShouldSuppress()) {
         [self hideAllPets];
