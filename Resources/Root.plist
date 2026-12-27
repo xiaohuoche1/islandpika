@@ -60,13 +60,37 @@
 			<key>cell</key>
 			<string>PSStaticTextCell</string>
 			<key>label</key>
-			<string>作者：季伯腾</string>
+			<string>适配 iOS 16.0–17.3.1 灵动岛机型</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>joinQQGroup:</string>
 			<key>cell</key>
-			<string>PSStaticTextCell</string>
+			<string>PSButtonCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>label</key>
-			<string>适配 iOS 16.0–17.3.1 灵动岛机型</string>
+			<string>加入 QQ 群</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>showSponsor:</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>label</key>
+			<string>赞助一下（喝杯饮料）</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>addSource:</string>
+			<key>cell</key>
+			<string>PSButtonCell</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>label</key>
+			<string>添加季伯源</string>
 		</dict>
 	</array>
 	<key>title</key>
