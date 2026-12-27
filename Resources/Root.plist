@@ -66,6 +66,20 @@
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>label</key>
+			<string>小恐龙</string>
+			<key>key</key>
+			<string>dinoEnabled</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>default</key>
+			<false/>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
 			<string>自定义图片</string>
 			<key>key</key>
 			<string>useCustomImage</string>
@@ -234,7 +248,7 @@
 			<key>label</key>
 			<string>锁屏充电宠物</string>
 			<key>footerText</key>
-			<string>插上充电线，宠物从锁屏底部游上来，头顶气泡显示电量，待着冒 ⚡；拔线就跑走。锁屏照样能划动。</string>
+			<string>插上充电线，宠物从锁屏底部游上来，头顶气泡显示电量，待着冒 ⚡；拔线或解锁就游走，只在锁屏出现。锁屏照样能划动。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -612,7 +626,7 @@
 			<key>label</key>
 			<string></string>
 			<key>footerText</key>
-			<string>灵动岛宠物 1.6.0 · iOS 15.0–17.3.1 · 无根 / 隐根</string>
+			<string>灵动岛宠物 1.6.1 · iOS 15.0–17.3.1 · 无根 / 隐根</string>
 		</dict>
 		<dict>
 			<key>cell</key>

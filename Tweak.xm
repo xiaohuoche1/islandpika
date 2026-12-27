@@ -15,6 +15,7 @@ static const int kIPCustomImagePathCount = 2;
 static BOOL gIPEnabled = YES;
 static BOOL gIPPikachu = YES;
 static BOOL gIPPig = NO;
+static BOOL gIPDino = NO;
 static BOOL gIPSimulatedIsland = YES;
 static BOOL gIPUseCustomImage = NO;
 static BOOL gIPInteractive = YES;
@@ -105,6 +106,7 @@ static void IPReloadPreferences(void) {
     NSNumber *enabled = IPPrefValue(@"enabled");
     NSNumber *pikachu = IPPrefValue(@"pikachuEnabled");
     NSNumber *pig = IPPrefValue(@"pigEnabled");
+    NSNumber *dino = IPPrefValue(@"dinoEnabled");
     NSNumber *simulatedIsland = IPPrefValue(@"simulatedIsland");
     NSNumber *useCustomImage = IPPrefValue(@"useCustomImage");
     NSNumber *speed = IPPrefValue(@"lapsPerSecond");
@@ -119,6 +121,7 @@ static void IPReloadPreferences(void) {
     gIPEnabled = [enabled isKindOfClass:[NSNumber class]] ? enabled.boolValue : YES;
     gIPPikachu = [pikachu isKindOfClass:[NSNumber class]] ? pikachu.boolValue : YES;
     gIPPig = [pig isKindOfClass:[NSNumber class]] ? pig.boolValue : NO;
+    gIPDino = [dino isKindOfClass:[NSNumber class]] ? dino.boolValue : NO;
     gIPSimulatedIsland = [simulatedIsland isKindOfClass:[NSNumber class]]
         ? simulatedIsland.boolValue : YES;
     gIPUseCustomImage = [useCustomImage isKindOfClass:[NSNumber class]]
@@ -456,6 +459,101 @@ static void IPDrawPig(CGContextRef ctx, BOOL legPhase) {
     CGContextFillEllipseInRect(ctx, CGRectMake(4.0, -9.4, 6.0, 3.4));
 }
 
+static void IPDrawDino(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.36, 0.77, 0.45, 1.0);
+    UIColor *light = IPColor(0.64, 0.90, 0.67, 1.0);
+    UIColor *dark = IPColor(0.19, 0.54, 0.30, 1.0);
+    UIColor *ink = IPColor(0.05, 0.19, 0.11, 1.0);
+    UIColor *white = IPColor(1.0, 1.0, 1.0, 1.0);
+    CGFloat swing = legPhase ? 1.4 : -1.4;
+    CGFloat bob = legPhase ? -0.7 : 0.7;
+    CGContextTranslateCTM(ctx, 0, bob);
+
+    // 影子
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, IPColor(0, 0, 0, 0.24).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(-17, 12.5, 35, 6));
+    CGContextRestoreGState(ctx);
+
+    // 尾巴：从屁股往左上甩，末端上翘
+    CGContextSaveGState(ctx);
+    CGContextSetStrokeColorWithColor(ctx, dark.CGColor);
+    CGContextSetLineWidth(ctx, 4.0);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, -11.0, 1.5);
+    CGContextAddQuadCurveToPoint(ctx, -18.0, 4.0, -19.5, -4.0);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+
+    // 四条腿，前后交替
+    CGFloat legX[] = {-7.5, -2.5, 4.0, 9.0};
+    for (int i = 0; i < 4; i++) {
+        CGFloat phase = (i == 0 || i == 3) ? swing : -swing;
+        UIBezierPath *leg = [UIBezierPath bezierPathWithRoundedRect:
+            CGRectMake(legX[i] + phase - 1.9, 7.0, 3.8, 9.2) cornerRadius:1.9];
+        [dark setFill];
+        [leg fill];
+    }
+
+    // 背上一排三角刺
+    for (int i = 0; i < 4; i++) {
+        CGFloat x = -9.0 + i * 4.6;
+        CGFloat y = -8.0 + fabs(x) * 0.10;
+        CGPoint tri[3] = {
+            CGPointMake(x - 2.2, y),
+            CGPointMake(x, y - 5.2),
+            CGPointMake(x + 2.2, y)
+        };
+        IPDrawPolygon(ctx, tri, 3, dark, IPColor(0.13, 0.40, 0.22, 1.0));
+    }
+
+    // 身体
+    UIBezierPath *body = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(-14.5, -9.5, 26.0, 20.0)];
+    [base setFill];
+    [body fill];
+
+    // 肚皮
+    UIBezierPath *belly = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(-8.5, 0.5, 15.0, 9.0)];
+    [light setFill];
+    [belly fill];
+
+    // 头（右侧，略微抬高）
+    UIBezierPath *head = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(3.5, -13.5, 17.5, 17.0)];
+    [base setFill];
+    [head fill];
+
+    // 吻部
+    UIBezierPath *snout = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(12.0, -5.5, 10.5, 8.0)];
+    [base setFill];
+    [snout fill];
+
+    // 鼻孔和嘴
+    CGContextSetFillColorWithColor(ctx, ink.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(19.0, -3.2, 1.6, 1.4));
+    CGContextSetStrokeColorWithColor(ctx, ink.CGColor);
+    CGContextSetLineWidth(ctx, 0.8);
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, 15.2, 1.4);
+    CGContextAddLineToPoint(ctx, 20.4, 1.4);
+    CGContextStrokePath(ctx);
+
+    // 眼睛
+    CGContextSetFillColorWithColor(ctx, white.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(12.2, -9.4, 5.4, 5.4));
+    CGContextSetFillColorWithColor(ctx, ink.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(13.7, -8.1, 2.6, 2.6));
+    CGContextSetFillColorWithColor(ctx, IPColor(1, 1, 1, 0.85).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(14.2, -7.6, 1.0, 1.0));
+
+    // 前爪
+    IPDrawCapsule(ctx, CGPointMake(0.5, 3.6), 7.0, 3.2, -0.55, dark);
+}
+
 @interface IPPikachuView : UIView
 @property (nonatomic, assign) BOOL legPhase;
 @property (nonatomic, assign) NSInteger petStyle;
@@ -585,6 +683,11 @@ static void IPDrawPig(CGContextRef ctx, BOOL legPhase) {
 
     if (self.petStyle == 1) {
         IPDrawPig(ctx, self.legPhase);
+        return;
+    }
+
+    if (self.petStyle == 3) {
+        IPDrawDino(ctx, self.legPhase);
         return;
     }
 
@@ -924,7 +1027,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         _simulatedIslandView = [[IPFallbackIslandView alloc] initWithFrame:CGRectZero];
         _simulatedIslandView.hidden = YES;
         NSMutableArray *pets = [NSMutableArray array];
-        for (NSInteger style = 0; style < 3; style++) {
+        for (NSInteger style = 0; style < 4; style++) {
             IPPikachuView *pet = [[IPPikachuView alloc] initWithFrame:
                                   CGRectMake(0, 0, 64, 54)];
             pet.petStyle = style;
@@ -1292,7 +1395,9 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
     if (IPShouldSuppress()) return NO;
     if (style == 0) return gIPPikachu;
     if (style == 1) return gIPPig;
-    return gIPUseCustomImage && gIPCustomImage != nil;
+    if (style == 2) return gIPUseCustomImage && gIPCustomImage != nil;
+    if (style == 3) return gIPDino;
+    return NO;
 }
 
 - (void)hideAllPets {
@@ -1417,7 +1522,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
     }
 
     // 每只宠物在跑道上的起始位置错开，避免叠在一起
-    static const CGFloat offsets[3] = { 0.0, 0.52, 0.26 };
+    static const CGFloat offsets[4] = { 0.0, 0.52, 0.26, 0.78 };
 
     for (NSInteger index = 0; index < (NSInteger)self.pets.count; index++) {
         IPPikachuView *pet = self.pets[index];
@@ -2022,6 +2127,59 @@ typedef NS_ENUM(NSInteger, CPVisibility) {
     CPVisibilityLeaving,
 };
 
+#pragma mark - Lock screen detection
+
+// 充电宠物只该出现在锁屏。优先问 SBLockScreenManager，拿不到方法就扫 UI，
+// 两者都不确定时按「没锁屏」处理 —— 宁可不显示，也不能挡在主屏幕上。
+static BOOL CPViewTreeIsLockScreen(UIView *view, NSUInteger depth) {
+    if (!view || depth > 10) return NO;
+    if (!view.hidden && view.alpha > 0.02) {
+        NSString *name = NSStringFromClass([view class]);
+        if ([name containsString:@"LockScreen"] || [name containsString:@"CoverSheet"]) {
+            if (CGRectGetWidth(view.bounds) > 100.0 && CGRectGetHeight(view.bounds) > 100.0) {
+                return YES;
+            }
+        }
+    }
+    for (UIView *subview in view.subviews) {
+        if (CPViewTreeIsLockScreen(subview, depth + 1)) return YES;
+    }
+    return NO;
+}
+
+static BOOL CPIsLockScreenShowing(void) {
+    BOOL known = NO;
+    @try {
+        Class managerClass = NSClassFromString(@"SBLockScreenManager");
+        if (managerClass) {
+            id manager = IPAnyCall(managerClass, NSSelectorFromString(@"sharedInstance"));
+            BOOL value = NO;
+            if (IPAnyBool(manager, NSSelectorFromString(@"isUILocked"), &value)) {
+                known = YES;
+                if (value) return YES;
+            }
+            if (IPAnyBool(manager, NSSelectorFromString(@"isLockScreenActive"), &value)) {
+                known = YES;
+                if (value) return YES;
+            }
+            if (IPAnyBool(manager, NSSelectorFromString(@"isLockScreenVisible"), &value)) {
+                known = YES;
+                if (value) return YES;
+            }
+        }
+        if (known) return NO;
+
+        for (UIWindow *window in [UIApplication sharedApplication].windows) {
+            if (window.hidden || window.alpha < 0.02) continue;
+            if ([NSStringFromClass([window class]) containsString:@"LockScreen"]) return YES;
+            if (CPViewTreeIsLockScreen(window, 0)) return YES;
+        }
+    } @catch (__unused NSException *exception) {
+        return NO;
+    }
+    return NO;
+}
+
 @interface CPManager : NSObject
 @property (nonatomic, strong) CPPassthroughWindow *window;
 @property (nonatomic, strong) UIView *container;
@@ -2090,7 +2248,7 @@ typedef NS_ENUM(NSInteger, CPVisibility) {
 - (void)gateTimerFired:(NSTimer *)timer {
     @try {
         if (!gCPEnabled) return;
-        if (IPShouldSuppress()) {
+        if (IPShouldSuppress() || !CPIsLockScreenShowing()) {
             if (self.visibility != CPVisibilityHidden &&
                 self.visibility != CPVisibilityLeaving) {
                 [self hideAnimated:YES];
@@ -2148,7 +2306,7 @@ typedef NS_ENUM(NSInteger, CPVisibility) {
 
 - (void)evaluateBatteryAnimated:(BOOL)animated {
     @try {
-        if (!gCPEnabled || IPShouldSuppress()) {
+        if (!gCPEnabled || IPShouldSuppress() || !CPIsLockScreenShowing()) {
             [self hideAnimated:animated];
             return;
         }
@@ -4782,7 +4940,7 @@ static void NPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger co
 
     // 通知横幅（岛下面那一坨）大概占到 y≈200，把整组宠物压到它下面；
     // 小屏按屏高比例再算一次，保证不会跑到屏幕中间偏下。
-    CGFloat centerY = MAX(200.0, CGRectGetHeight(bounds) * 0.21);
+    CGFloat centerY = MAX(165.0, CGRectGetHeight(bounds) * 0.175);
     CGFloat offscreen = 110.0;
     CGFloat startX = fromRight ? CGRectGetWidth(bounds) + offscreen : -offscreen;
     CGFloat stopX = CGRectGetMidX(bounds);

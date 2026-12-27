@@ -7,7 +7,7 @@
 
 static NSString * const kIPDomain = @"com.jiboteng.islandpika";
 static NSString * const kIPNotification = @"com.jiboteng.islandpika/preferences.changed";
-static NSString * const kIPVersion = @"1.6.0";
+static NSString * const kIPVersion = @"1.6.1";
 static NSString * const kIPSeenVersionKey = @"seenVersion";
 static NSString * const kIPRepoURLString = @"https://xiaohuoche1.github.io/jibo-repo/";
 
@@ -49,6 +49,11 @@ static const int kIPCustomImageDirectoryCount = 2;
 }
 
 - (NSArray<NSString *> *)changelogForVersion:(NSString *)version {
+    if ([version isEqualToString:@"1.6.1"]) {
+        return @[ @"锁屏充电宠物只在锁屏出现，解锁后立刻游走，不再赖在桌面上",
+                  @"通知叼信整体上移 35pt，落在通知横幅下方更居中",
+                  @"新增宠物「小恐龙」：绿背刺 + 甩尾巴，独立开关，可以和其他宠物同时跑" ];
+    }
     if ([version isEqualToString:@"1.6.0"]) {
         return @[ @"无灵动岛机型上的模拟岛改成真的胶囊圆角了，不再是黑方块",
                   @"新增「自动避让」：横屏、游戏里自动收起宠物和边框，退出立刻回来，不动你的开关",
@@ -312,6 +317,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> 
         @"enabled": @YES,
         @"pikachuEnabled": @YES,
         @"pigEnabled": @NO,
+        @"dinoEnabled": @NO,
         @"useCustomImage": @NO,
         @"lapsPerSecond": @0.3,
         @"sizeMultiplier": @1.0,
