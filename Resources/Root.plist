@@ -8,190 +8,178 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>皮卡丘</string>
+			<string>总开关</string>
+			<key>footerText</key>
+			<string>关闭后灵动岛宠物立即隐藏，不需要注销。</string>
 		</dict>
 		<dict>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>default</key>
-			<true/>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
+			<key>label</key>
+			<string>启用灵动岛宠物</string>
 			<key>key</key>
 			<string>enabled</string>
-			<key>label</key>
-			<string>上岛奔跑</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>跑步快慢</string>
+			<string>自定义图片</string>
+			<key>footerText</key>
+			<string>从相册选择一张图片后，宠物会换成你的图片。建议用透明底 PNG，效果最好。</string>
 		</dict>
 		<dict>
-			<key>action</key>
-			<string>setSpeedLevel:</string>
 			<key>cell</key>
-			<string>PSButtonCell</string>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>使用自定义图片</string>
+			<key>key</key>
+			<string>useCustomImage</string>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
-			<key>id</key>
-			<string>speed-0</string>
-			<key>label</key>
-			<string>慢悠悠</string>
-			<key>level</key>
-			<integer>0</integer>
+			<key>default</key>
+			<false/>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
-			<key>action</key>
-			<string>setSpeedLevel:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>id</key>
-			<string>speed-1</string>
 			<key>label</key>
-			<string>正常</string>
-			<key>level</key>
-			<integer>1</integer>
+			<string>从相册选择图片</string>
+			<key>action</key>
+			<string>chooseCustomImage</string>
 		</dict>
 		<dict>
-			<key>action</key>
-			<string>setSpeedLevel:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>id</key>
-			<string>speed-2</string>
 			<key>label</key>
-			<string>快跑</string>
-			<key>level</key>
-			<integer>2</integer>
-		</dict>
-		<dict>
+			<string>清除自定义图片</string>
 			<key>action</key>
-			<string>setSpeedLevel:</string>
-			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>id</key>
-			<string>speed-3</string>
-			<key>label</key>
-			<string>闪电冲刺</string>
-			<key>level</key>
-			<integer>3</integer>
+			<string>clearCustomImage</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>皮卡丘大小</string>
+			<string>速度</string>
+			<key>footerText</key>
+			<string>数值越大跑得越快，单位是每秒圈数。</string>
 		</dict>
 		<dict>
-			<key>action</key>
-			<string>setSizeLevel:</string>
 			<key>cell</key>
-			<string>PSButtonCell</string>
+			<string>PSSliderCell</string>
+			<key>label</key>
+			<string>奔跑速度</string>
+			<key>key</key>
+			<string>lapsPerSecond</string>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
-			<key>id</key>
-			<string>size-0</string>
-			<key>label</key>
-			<string>小</string>
-			<key>level</key>
-			<integer>0</integer>
+			<key>default</key>
+			<real>0.3</real>
+			<key>min</key>
+			<real>0.05</real>
+			<key>max</key>
+			<real>0.8</real>
+			<key>showValue</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
-			<key>action</key>
-			<string>setSizeLevel:</string>
 			<key>cell</key>
-			<string>PSButtonCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>id</key>
-			<string>size-1</string>
+			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>正常</string>
-			<key>level</key>
-			<integer>1</integer>
+			<string>大小</string>
+			<key>footerText</key>
+			<string>1.0 是默认大小。</string>
 		</dict>
 		<dict>
-			<key>action</key>
-			<string>setSizeLevel:</string>
 			<key>cell</key>
-			<string>PSButtonCell</string>
+			<string>PSSliderCell</string>
+			<key>label</key>
+			<string>宠物大小</string>
+			<key>key</key>
+			<string>sizeMultiplier</string>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
-			<key>id</key>
-			<string>size-2</string>
-			<key>label</key>
-			<string>大</string>
-			<key>level</key>
-			<integer>2</integer>
+			<key>default</key>
+			<real>1.0</real>
+			<key>min</key>
+			<real>0.5</real>
+			<key>max</key>
+			<real>2.0</real>
+			<key>showValue</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
-			<key>action</key>
-			<string>setSizeLevel:</string>
 			<key>cell</key>
-			<string>PSButtonCell</string>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>其他</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>无灵动岛时显示模拟岛</string>
+			<key>key</key>
+			<string>simulatedIsland</string>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
-			<key>id</key>
-			<string>size-3</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
 			<key>label</key>
-			<string>特大</string>
-			<key>level</key>
-			<integer>3</integer>
+			<string></string>
+			<key>footerText</key>
+			<string>灵动岛宠物 1.1.0 · iOS 15.0–17.3.1 · 无根 / 隐根</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
 			<string>关于</string>
+			<key>footerText</key>
+			<string>装完不用注销，改完设置回桌面就能看到。</string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSStaticTextCell</string>
-			<key>label</key>
-			<string>适配 iOS 16.0–17.3.1 灵动岛机型</string>
-		</dict>
-		<dict>
-			<key>action</key>
-			<string>joinQQGroup:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
 			<key>label</key>
 			<string>加入 QQ 群</string>
+			<key>action</key>
+			<string>joinQQGroup:</string>
 		</dict>
 		<dict>
-			<key>action</key>
-			<string>showSponsor:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
 			<key>label</key>
 			<string>赞助一下（喝杯饮料）</string>
+			<key>action</key>
+			<string>showSponsor:</string>
 		</dict>
 		<dict>
-			<key>action</key>
-			<string>addSource:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
 			<key>label</key>
 			<string>添加季伯源</string>
+			<key>action</key>
+			<string>addSource:</string>
 		</dict>
 	</array>
-	<key>title</key>
-	<string>灵动岛皮卡丘</string>
 </dict>
 </plist>

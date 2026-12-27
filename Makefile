@@ -2,7 +2,7 @@
 # 出包：make clean package THEOS_PACKAGE_SCHEME=rootless / roothide
 
 ARCHS = arm64 arm64e
-TARGET = iphone:clang:16.0:16.0
+TARGET = iphone:clang:16.0:15.0
 
 include $(THEOS)/makefiles/common.mk
 
@@ -15,7 +15,7 @@ BUNDLE_NAME = IslandPikaPrefs
 IslandPikaPrefs_FILES = IslandPikaPrefs/IslandPikaPrefsListController.m
 IslandPikaPrefs_INSTALL_PATH = /Library/PreferenceBundles
 IslandPikaPrefs_FRAMEWORKS = UIKit
-IslandPikaPrefs_CFLAGS = -IHeaders
+IslandPikaPrefs_CFLAGS = -IHeaders -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable
 IslandPikaPrefs_LDFLAGS = -undefined dynamic_lookup
 IslandPikaPrefs_RESOURCE_DIRS = Resources
 IslandPikaPrefs_CODESIGN_FLAGS = -Sentitlements/IslandPikaPrefs.entitlements

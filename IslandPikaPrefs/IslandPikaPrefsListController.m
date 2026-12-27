@@ -1,77 +1,145 @@
 #import "IslandPikaPrefsListController.h"
 #import "Preferences/PSSpecifier.h"
+#import <UIKit/UIKit.h>
 #import <notify.h>
 
-static NSString *const kIPPrefsDomain = @"com.jiboteng.islandpika";
-static NSString *const kIPPrefsNotification = @"com.jiboteng.islandpika/preferences.changed";
-static NSString *const kIPRepoURLString = @"https://xiaohuoche1.github.io/jibo-repo/";
+static NSString * const kIPDomain = @"com.jiboteng.islandpika";
+static NSString * const kIPNotification = @"com.jiboteng.islandpika/preferences.changed";
+static NSString * const kIPRepoURLString = @"https://xiaohuoche1.github.io/jibo-repo/";
 
-static NSInteger IPReadLevel(NSString *key) {
-    CFPropertyListRef value = CFPreferencesCopyAppValue((__bridge CFStringRef)key,
-                                                        (__bridge CFStringRef)kIPPrefsDomain);
-    NSInteger level = value ? [(__bridge NSNumber *)value integerValue] : 1;
-    if (value) CFRelease(value);
-    if (level < 0 || level > 3) level = 1;
-    return level;
-}
+// 两个候选目录都试一遍：设置 App 沙盒里 /var/mobile/Library/IslandPika 可能写不进去，
+// 退回 /var/mobile/Library/Preferences/IslandPika（这个目录设置进程基本都能写）。
+static NSString * const kIPCustomImageDirectories[] = {
+    @"/var/mobile/Library/IslandPika",
+    @"/var/mobile/Library/Preferences/IslandPika",
+};
+static const int kIPCustomImageDirectoryCount = 2;
 
-static void IPWriteLevel(NSString *key, NSInteger level) {
-    CFPreferencesSetAppValue((__bridge CFStringRef)key,
-                             (__bridge CFPropertyListRef)@(level),
-                             (__bridge CFStringRef)kIPPrefsDomain);
-    CFPreferencesAppSynchronize((__bridge CFStringRef)kIPPrefsDomain);
-    notify_post(kIPPrefsNotification.UTF8String);
-}
+@interface IslandPikaPrefsListController () <UIImagePickerControllerDelegate,
+                                             UINavigationControllerDelegate>
+@end
 
 @implementation IslandPikaPrefsListController
 
-- (id)specifiers {
-    if (_specifiers == nil) {
-        _specifiers = [[self loadSpecifiersFromPlistName:@"Root" target:self] retain];
+- (NSArray *)specifiers {
+    if (!_specifiers) {
+        _specifiers = [self loadSpecifiersFromPlistName:@"Root" target:self];
     }
     return _specifiers;
 }
 
-- (void)viewWillAppear:(BOOL)animated {
-    [super viewWillAppear:animated];
-    [self refreshCheckmarks];
+- (void)postPreferencesChanged {
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+                                         (__bridge CFStringRef)kIPNotification,
+                                         NULL, NULL, YES);
 }
 
-- (void)refreshCheckmarks {
-    NSArray *speedTitles = @[@"慢悠悠", @"正常", @"快跑", @"闪电冲刺"];
-    NSArray *sizeTitles = @[@"小", @"正常", @"大", @"特大"];
-    NSInteger speed = IPReadLevel(@"speedLevel");
-    NSInteger size = IPReadLevel(@"sizeLevel");
-
-    for (NSInteger i = 0; i < 4; i++) {
-        PSSpecifier *row = [self specifierForID:[NSString stringWithFormat:@"speed-%ld", (long)i]];
-        if (row) {
-            NSString *title = speedTitles[i];
-            [row setProperty:(i == speed ? [@"✓ " stringByAppendingString:title] : title)
-                      forKey:@"label"];
-        }
-        row = [self specifierForID:[NSString stringWithFormat:@"size-%ld", (long)i]];
-        if (row) {
-            NSString *title = sizeTitles[i];
-            [row setProperty:(i == size ? [@"✓ " stringByAppendingString:title] : title)
-                      forKey:@"label"];
-        }
-    }
+- (void)setPreferenceValue:(id)value forKey:(NSString *)key {
+    CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                             (__bridge CFPropertyListRef)value,
+                             (__bridge CFStringRef)kIPDomain);
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kIPDomain);
+    [self postPreferencesChanged];
     [self reloadSpecifiers];
 }
 
-- (void)setSpeedLevel:(PSSpecifier *)specifier {
-    NSNumber *level = [specifier propertyForKey:@"level"];
-    if (![level isKindOfClass:[NSNumber class]]) return;
-    IPWriteLevel(@"speedLevel", level.integerValue);
-    [self refreshCheckmarks];
+- (void)showMessage:(NSString *)message title:(NSString *)title {
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:title
+                         message:message
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"好"
+                                              style:UIAlertActionStyleDefault
+                                            handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
 }
 
-- (void)setSizeLevel:(PSSpecifier *)specifier {
-    NSNumber *level = [specifier propertyForKey:@"level"];
-    if (![level isKindOfClass:[NSNumber class]]) return;
-    IPWriteLevel(@"sizeLevel", level.integerValue);
-    [self refreshCheckmarks];
+#pragma mark - 自定义图片
+
+- (void)chooseCustomImage:(PSSpecifier *)specifier {
+    if (![UIImagePickerController isSourceTypeAvailable:
+            UIImagePickerControllerSourceTypePhotoLibrary]) {
+        [self showMessage:@"这台设备现在打不开相册。" title:@"无法选择图片"];
+        return;
+    }
+
+    UIImagePickerController *picker = [[UIImagePickerController alloc] init];
+    picker.sourceType = UIImagePickerControllerSourceTypePhotoLibrary;
+    picker.allowsEditing = YES;
+    picker.delegate = self;
+    [self presentViewController:picker animated:YES completion:nil];
+}
+
+- (UIImage *)resizedImage:(UIImage *)image maxDimension:(CGFloat)maxDimension {
+    CGSize size = image.size;
+    if (size.width <= 0 || size.height <= 0) return image;
+    CGFloat scale = MIN(1.0, maxDimension / MAX(size.width, size.height));
+    if (scale >= 1.0) return image;
+
+    CGSize targetSize = CGSizeMake(MAX(1.0, floor(size.width * scale)),
+                                   MAX(1.0, floor(size.height * scale)));
+    UIGraphicsBeginImageContextWithOptions(targetSize, NO, 1.0);
+    [image drawInRect:CGRectMake(0, 0, targetSize.width, targetSize.height)];
+    UIImage *resized = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return resized ?: image;
+}
+
+- (void)imagePickerController:(UIImagePickerController *)picker
+didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> *)info {
+    UIImage *image = info[UIImagePickerControllerEditedImage]
+        ?: info[UIImagePickerControllerOriginalImage];
+
+    [picker dismissViewControllerAnimated:YES completion:^{
+        if (!image) {
+            [self showMessage:@"没有读到这张图片，换一张试试。" title:@"设置失败"];
+            return;
+        }
+
+        UIImage *resized = [self resizedImage:image maxDimension:512.0];
+        NSData *pngData = UIImagePNGRepresentation(resized);
+        if (!pngData) {
+            [self showMessage:@"这张图片转不了 PNG，换一张试试。" title:@"设置失败"];
+            return;
+        }
+
+        NSFileManager *fileManager = [NSFileManager defaultManager];
+        NSError *error = nil;
+        BOOL saved = NO;
+        for (int i = 0; i < kIPCustomImageDirectoryCount && !saved; i++) {
+            NSString *directory = kIPCustomImageDirectories[i];
+            [fileManager createDirectoryAtPath:directory
+                   withIntermediateDirectories:YES
+                                    attributes:nil
+                                         error:NULL];
+            NSString *path = [directory stringByAppendingPathComponent:@"custom.png"];
+            saved = [pngData writeToFile:path options:NSDataWritingAtomic error:&error];
+        }
+
+        if (!saved) {
+            NSString *message = error.localizedDescription ?: @"图片没存进去，请检查存储空间后重试。";
+            [self showMessage:message title:@"设置失败"];
+            return;
+        }
+
+        [self setPreferenceValue:@YES forKey:@"useCustomImage"];
+        [self showMessage:@"已经换成你的图片了。回桌面看灵动岛，宠物会绕着边框跑。"
+                    title:@"设置成功"];
+    }];
+}
+
+- (void)imagePickerControllerDidCancel:(UIImagePickerController *)picker {
+    [picker dismissViewControllerAnimated:YES completion:nil];
+}
+
+- (void)clearCustomImage:(PSSpecifier *)specifier {
+    NSFileManager *fileManager = [NSFileManager defaultManager];
+    for (int i = 0; i < kIPCustomImageDirectoryCount; i++) {
+        NSString *path = [kIPCustomImageDirectories[i] stringByAppendingPathComponent:@"custom.png"];
+        [fileManager removeItemAtPath:path error:nil];
+    }
+    [self setPreferenceValue:@NO forKey:@"useCustomImage"];
+    [self showMessage:@"自定义图片已清除，恢复默认皮卡丘。" title:@"已清除"];
 }
 
 #pragma mark - 底部入口
@@ -113,6 +181,7 @@ static void IPWriteLevel(NSString *key, NSInteger level) {
     backdrop.backgroundColor = [UIColor clearColor];
     [backdrop addTarget:self action:@selector(closeSponsorPanel)
        forControlEvents:UIControlEventTouchUpInside];
+    backdrop.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     [vc.view addSubview:backdrop];
 
     UIView *card = [[UIView alloc] init];
@@ -140,7 +209,7 @@ static void IPWriteLevel(NSString *key, NSInteger level) {
     [card addSubview:qr];
 
     UILabel *hint = [[UILabel alloc] init];
-    hint.text = @"微信扫一扫上面的二维码即可赞助";
+    hint.text = @"微信扫一扫上面的二维码即可赞助，也可以截图后从相册选图付款";
     hint.font = [UIFont systemFontOfSize:13];
     hint.textColor = [UIColor secondaryLabelColor];
     hint.textAlignment = NSTextAlignmentCenter;
@@ -168,7 +237,7 @@ static void IPWriteLevel(NSString *key, NSInteger level) {
         [qr.topAnchor constraintEqualToAnchor:title.bottomAnchor constant:12.0],
         [qr.centerXAnchor constraintEqualToAnchor:card.centerXAnchor],
         [qr.widthAnchor constraintEqualToConstant:200.0],
-        [qr.heightAnchor constraintEqualToConstant:240.0],
+        [qr.heightAnchor constraintEqualToConstant:272.0],
 
         [hint.topAnchor constraintEqualToAnchor:qr.bottomAnchor constant:10.0],
         [hint.leadingAnchor constraintEqualToAnchor:card.leadingAnchor constant:20.0],

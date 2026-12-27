@@ -11,16 +11,20 @@
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>
-	<string>灵动岛皮卡丘</string>
+	<string>灵动岛宠物</string>
 	<key>CFBundlePackageType</key>
 	<string>BNDL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.3</string>
+	<string>1.1.0</string>
 	<key>CFBundleSignature</key>
 	<string>????</string>
 	<key>CFBundleVersion</key>
-	<string>1.0</string>
+	<string>1.1.0</string>
 	<key>NSPrincipalClass</key>
 	<string>IslandPikaPrefsListController</string>
+	<key>CFBundleDisplayName</key>
+	<string>灵动岛宠物</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>选择一张照片作为灵动岛上的宠物形象。</string>
 </dict>
 </plist>

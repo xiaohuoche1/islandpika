@@ -4,43 +4,65 @@
 #import <objc/runtime.h>
 #import <math.h>
 
-static NSString * const kIPPreferencesDomain = @"com.jiboteng.islandpika";
+static NSString * const kIPPreferencesPath = @"/var/mobile/Library/Preferences/com.jiboteng.islandpika.plist";
 static NSString * const kIPPreferencesNotification = @"com.jiboteng.islandpika/preferences.changed";
+static NSString * const kIPCustomImagePaths[] = { @"/var/mobile/Library/IslandPika/custom.png", @"/var/mobile/Library/Preferences/IslandPika/custom.png" };
+static const int kIPCustomImagePathCount = 2;
 
 static BOOL gIPEnabled = YES;
+static BOOL gIPSimulatedIsland = YES;
+static BOOL gIPUseCustomImage = NO;
 static CGFloat gIPLapsPerSecond = 0.30;
 static CGFloat gIPSizeMultiplier = 1.0;
+static UIImage *gIPCustomImage = nil;
+static NSTimeInterval gIPCustomImageModifiedTime = 0;
 
-static NSUserDefaults *IPDefaults(void) {
-    static NSUserDefaults *defaults = nil;
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        defaults = [[NSUserDefaults alloc] initWithSuiteName:kIPPreferencesDomain];
-    });
-    return defaults;
+static NSString *IPExistingCustomImagePath(NSTimeInterval *outModified) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (int i = 0; i < kIPCustomImagePathCount; i++) {
+        NSDictionary *attributes = [fm attributesOfItemAtPath:kIPCustomImagePaths[i] error:nil];
+        NSTimeInterval modified = [attributes[NSFileModificationDate] timeIntervalSince1970];
+        if (modified > 0) {
+            if (outModified) *outModified = modified;
+            return kIPCustomImagePaths[i];
+        }
+    }
+    if (outModified) *outModified = 0;
+    return nil;
 }
 
-static CGFloat IPSpeedForLevel(NSInteger level) {
-    static const CGFloat values[4] = {0.12, 0.30, 0.50, 0.75};
-    if (level < 0 || level > 3) return 0.30;
-    return values[level];
-}
-
-static CGFloat IPSizeForLevel(NSInteger level) {
-    static const CGFloat values[4] = {0.60, 1.00, 1.30, 1.50};
-    if (level < 0 || level > 3) return 1.00;
-    return values[level];
+static void IPLoadCustomImageIfNeeded(BOOL force) {
+    NSTimeInterval modified = 0;
+    NSString *path = IPExistingCustomImagePath(&modified);
+    if (!force && modified == gIPCustomImageModifiedTime) return;
+    gIPCustomImageModifiedTime = modified;
+    gIPCustomImage = path ? [UIImage imageWithContentsOfFile:path] : nil;
 }
 
 static void IPReloadPreferences(void) {
-    NSUserDefaults *defaults = IPDefaults();
-    NSNumber *enabled = [defaults objectForKey:@"enabled"];
-    NSNumber *speed = [defaults objectForKey:@"speedLevel"];
-    NSNumber *size = [defaults objectForKey:@"sizeLevel"];
+    NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:kIPPreferencesPath];
+    if (![prefs isKindOfClass:[NSDictionary class]]) {
+        gIPEnabled = YES;
+        gIPSimulatedIsland = YES;
+        gIPUseCustomImage = NO;
+        gIPLapsPerSecond = 0.30;
+        gIPSizeMultiplier = 1.0;
+        IPLoadCustomImageIfNeeded(YES);
+        return;
+    }
+
+    NSNumber *enabled = prefs[@"enabled"];
+    NSNumber *simulatedIsland = prefs[@"simulatedIsland"];
+    NSNumber *useCustomImage = prefs[@"useCustomImage"];
+    NSNumber *speed = prefs[@"lapsPerSecond"];
+    NSNumber *size = prefs[@"sizeMultiplier"];
 
     gIPEnabled = enabled ? enabled.boolValue : YES;
-    gIPLapsPerSecond = IPSpeedForLevel(speed ? speed.integerValue : 1);
-    gIPSizeMultiplier = IPSizeForLevel(size ? size.integerValue : 1);
+    gIPSimulatedIsland = simulatedIsland ? simulatedIsland.boolValue : YES;
+    gIPUseCustomImage = useCustomImage ? useCustomImage.boolValue : NO;
+    gIPLapsPerSecond = speed ? MIN(MAX(speed.doubleValue, 0.05), 0.80) : 0.30;
+    gIPSizeMultiplier = size ? MIN(MAX(size.doubleValue, 0.50), 2.00) : 1.0;
+    IPLoadCustomImageIfNeeded(YES);
 }
 
 static void IPPreferencesChanged(CFNotificationCenterRef center,
@@ -130,6 +152,7 @@ static void IPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger co
 
 @interface IPPikachuView : UIView
 @property (nonatomic, assign) BOOL legPhase;
+@property (nonatomic, strong) UIImage *customImage;
 @end
 
 @implementation IPPikachuView
@@ -152,6 +175,12 @@ static void IPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger co
     [self setNeedsDisplay];
 }
 
+- (void)setCustomImage:(UIImage *)customImage {
+    if (_customImage == customImage) return;
+    _customImage = customImage;
+    [self setNeedsDisplay];
+}
+
 - (void)drawRect:(CGRect)rect {
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (!ctx) return;
@@ -159,6 +188,32 @@ static void IPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger co
     CGContextTranslateCTM(ctx, CGRectGetMidX(rect), CGRectGetMidY(rect));
     CGContextSetLineCap(ctx, kCGLineCapRound);
     CGContextSetLineJoin(ctx, kCGLineJoinRound);
+
+    if (self.customImage) {
+        CGSize imageSize = self.customImage.size;
+        if (imageSize.width > 0 && imageSize.height > 0) {
+            CGFloat bob = self.legPhase ? -0.7 : 0.7;
+            CGContextTranslateCTM(ctx, 0, bob);
+            CGContextSaveGState(ctx);
+            CGContextSetFillColorWithColor(ctx, IPColor(0, 0, 0, 0.24).CGColor);
+            CGContextFillEllipseInRect(ctx, CGRectMake(-16, 13.5, 32, 5.5));
+            CGContextRestoreGState(ctx);
+
+            CGFloat scale = MIN(56.0 / imageSize.width, 40.0 / imageSize.height);
+            CGSize drawSize = CGSizeMake(imageSize.width * scale,
+                                         imageSize.height * scale);
+            CGRect drawRect = CGRectMake(-drawSize.width / 2.0,
+                                         -drawSize.height / 2.0,
+                                         drawSize.width,
+                                         drawSize.height);
+            CGContextSaveGState(ctx);
+            CGContextSetShadowWithColor(ctx, CGSizeMake(0, 1.5), 3.0,
+                                        IPColor(0, 0, 0, 0.28).CGColor);
+            [self.customImage drawInRect:drawRect];
+            CGContextRestoreGState(ctx);
+            return;
+        }
+    }
 
     UIColor *lightYellow = IPColor(1.00, 0.96, 0.58, 1.0);
     UIColor *yellow = IPColor(1.00, 0.82, 0.12, 1.0);
@@ -314,17 +369,62 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
     return result;
 }
 
+@interface IPFallbackIslandView : UIView
+@end
+
+@implementation IPFallbackIslandView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor blackColor];
+        self.userInteractionEnabled = NO;
+        self.layer.cornerCurve = kCACornerCurveContinuous;
+        self.layer.shadowColor = [UIColor blackColor].CGColor;
+        self.layer.shadowOpacity = 0.22;
+        self.layer.shadowRadius = 5.0;
+        self.layer.shadowOffset = CGSizeMake(0, 1.5);
+    }
+    return self;
+}
+
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    self.layer.cornerRadius = CGRectGetHeight(self.bounds) / 2.0;
+    [self setNeedsDisplay];
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    if (!ctx) return;
+    CGFloat radius = MIN(5.0, CGRectGetHeight(rect) * 0.14);
+    CGPoint lens = CGPointMake(CGRectGetMaxX(rect) - CGRectGetHeight(rect) * 0.52,
+                               CGRectGetMidY(rect));
+    CGContextSetFillColorWithColor(ctx, IPColor(0.05, 0.08, 0.14, 1.0).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(lens.x - radius, lens.y - radius,
+                                               radius * 2.0, radius * 2.0));
+    CGContextSetFillColorWithColor(ctx, IPColor(0.25, 0.45, 0.75, 0.85).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(lens.x - radius * 0.38,
+                                               lens.y - radius * 0.38,
+                                               radius * 0.76, radius * 0.76));
+}
+
+@end
+
 #pragma mark - Manager
 
 @interface IPManager : NSObject
 @property (nonatomic, strong) NSHashTable<UIView *> *candidates;
 @property (nonatomic, weak) UIWindow *fallbackWindow;
+@property (nonatomic, strong) UIWindow *simulatedWindow;
+@property (nonatomic, strong) IPFallbackIslandView *simulatedIslandView;
 @property (nonatomic, strong) IPPikachuView *overlay;
 @property (nonatomic, strong) CADisplayLink *displayLink;
 @property (nonatomic, strong) NSTimer *scanTimer;
 @property (nonatomic, assign) CFTimeInterval lastTimestamp;
 @property (nonatomic, assign) CGFloat lapFraction;
 @property (nonatomic, assign) NSTimeInterval lastScanTime;
+@property (nonatomic, assign) NSTimeInterval firstMissingIslandTime;
 + (instancetype)sharedManager;
 - (void)start;
 - (void)registerCandidate:(UIView *)view;
@@ -347,6 +447,8 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
     self = [super init];
     if (self) {
         _candidates = [NSHashTable weakObjectsHashTable];
+        _simulatedIslandView = [[IPFallbackIslandView alloc] initWithFrame:CGRectZero];
+        _simulatedIslandView.hidden = YES;
         _overlay = [[IPPikachuView alloc] initWithFrame:CGRectMake(0, 0, 64, 44)];
         _overlay.hidden = YES;
     }
@@ -380,7 +482,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 
 - (void)registerCandidate:(UIView *)view {
     if (![view isKindOfClass:[UIView class]]) return;
-    if (view == self.overlay) return;
+    if (view == self.overlay || view == self.simulatedIslandView) return;
     if (![self.candidates containsObject:view]) {
         [self.candidates addObject:view];
     }
@@ -415,6 +517,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
     self.lastScanTime = [NSDate timeIntervalSinceReferenceDate];
     @try {
         for (UIWindow *window in [UIApplication sharedApplication].windows) {
+            if (window == self.simulatedWindow) continue;
             [self scanView:window depth:0];
         }
     } @catch (__unused NSException *exception) {
@@ -424,9 +527,19 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 }
 
 - (void)scanTimerFired:(NSTimer *)timer {
+    IPLoadCustomImageIfNeeded(NO);
     // A light periodic scan copes with the aperture hierarchy being rebuilt
     // after resprings, calls, recording, or major Dynamic Island changes.
-    [self scanForCandidates];
+    // While the current island is tracking normally, do not walk the whole
+    // SpringBoard window tree every second.
+    CGRect rect = CGRectZero;
+    UIWindow *window = nil;
+    CGFloat radius = 0;
+    BOOL tracking = [self currentIslandRect:&rect window:&window cornerRadius:&radius];
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (!tracking || now - self.lastScanTime > 10.0) {
+        [self scanForCandidates];
+    }
 }
 
 - (BOOL)currentIslandRect:(CGRect *)outRect
@@ -516,9 +629,58 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
     return NO;
 }
 
+- (UIWindow *)ensureSimulatedWindow {
+    if (self.simulatedWindow) return self.simulatedWindow;
+
+    CGRect bounds = [UIScreen mainScreen].bounds;
+    UIWindow *window = nil;
+    if (@available(iOS 13.0, *)) {
+        UIWindowScene *scene = [UIApplication sharedApplication].keyWindow.windowScene;
+        if (!scene) {
+            for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+                if ([candidate isKindOfClass:[UIWindowScene class]]) {
+                    scene = (UIWindowScene *)candidate;
+                    break;
+                }
+            }
+        }
+        if (scene) {
+            window = [[UIWindow alloc] initWithWindowScene:scene];
+            window.frame = bounds;
+        }
+    }
+    if (!window) {
+        window = [[UIWindow alloc] initWithFrame:bounds];
+    }
+
+    UIViewController *rootViewController = [[UIViewController alloc] init];
+    rootViewController.view.backgroundColor = [UIColor clearColor];
+    rootViewController.view.userInteractionEnabled = NO;
+    window.rootViewController = rootViewController;
+    window.backgroundColor = [UIColor clearColor];
+    window.userInteractionEnabled = NO;
+    window.windowLevel = UIWindowLevelStatusBar + 200.0;
+    window.hidden = YES;
+    self.simulatedWindow = window;
+    return window;
+}
+
+- (CGRect)simulatedIslandRectInBounds:(CGRect)bounds {
+    CGFloat shortSide = MIN(CGRectGetWidth(bounds), CGRectGetHeight(bounds));
+    CGFloat scale = MIN(MAX(shortSide / 430.0, 0.78), 1.0);
+    CGFloat width = 126.0 * scale;
+    CGFloat height = 37.0 * scale;
+    return CGRectMake((CGRectGetWidth(bounds) - width) / 2.0,
+                      11.0 * scale,
+                      width,
+                      height);
+}
+
 - (void)tick:(CADisplayLink *)displayLink {
     if (!gIPEnabled) {
         self.overlay.hidden = YES;
+        self.simulatedIslandView.hidden = YES;
+        self.simulatedWindow.hidden = YES;
         self.lastTimestamp = displayLink.timestamp;
         return;
     }
@@ -533,20 +695,61 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
     CGRect islandRect = CGRectZero;
     UIWindow *window = nil;
     CGFloat cornerRadius = 0;
-    if (![self currentIslandRect:&islandRect window:&window cornerRadius:&cornerRadius]) {
-        self.overlay.hidden = YES;
-        if ([NSDate timeIntervalSinceReferenceDate] - self.lastScanTime > 0.75) {
+    UIView *hostView = nil;
+    CGRect hostBounds = CGRectZero;
+    BOOL usingSimulatedIsland = NO;
+
+    if ([self currentIslandRect:&islandRect window:&window cornerRadius:&cornerRadius]) {
+        self.firstMissingIslandTime = 0;
+        self.simulatedIslandView.hidden = YES;
+        self.simulatedWindow.hidden = YES;
+        hostView = window;
+        hostBounds = window.bounds;
+    } else {
+        NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+        if (self.firstMissingIslandTime == 0) {
+            self.firstMissingIslandTime = now;
+        }
+        if (now - self.lastScanTime > 0.75) {
             [self scanForCandidates];
         }
-        return;
+
+        // Give SpringBoard a moment to create the real Dynamic Island.
+        // After that, iOS 15 and non-Dynamic-Island models get a simulated
+        // island so the tweak still works across the full target range.
+        if (!gIPSimulatedIsland || now - self.firstMissingIslandTime < 2.5) {
+            self.overlay.hidden = YES;
+            self.simulatedIslandView.hidden = YES;
+            self.simulatedWindow.hidden = YES;
+            return;
+        }
+
+        UIWindow *simulatedWindow = [self ensureSimulatedWindow];
+        simulatedWindow.frame = [UIScreen mainScreen].bounds;
+        simulatedWindow.hidden = NO;
+        hostView = simulatedWindow.rootViewController.view;
+        hostBounds = simulatedWindow.bounds;
+        islandRect = [self simulatedIslandRectInBounds:hostBounds];
+        cornerRadius = CGRectGetHeight(islandRect) / 2.0;
+        usingSimulatedIsland = YES;
+
+        if (self.simulatedIslandView.superview != hostView) {
+            [self.simulatedIslandView removeFromSuperview];
+            [hostView addSubview:self.simulatedIslandView];
+        }
+        self.simulatedIslandView.frame = islandRect;
+        self.simulatedIslandView.hidden = NO;
     }
 
-    if (self.overlay.superview != window) {
+    if (self.overlay.superview != hostView) {
         [self.overlay removeFromSuperview];
-        [window addSubview:self.overlay];
+        [hostView addSubview:self.overlay];
     }
-    if (window.subviews.lastObject != self.overlay) {
-        [window bringSubviewToFront:self.overlay];
+    if (usingSimulatedIsland) {
+        [hostView bringSubviewToFront:self.simulatedIslandView];
+    }
+    if (hostView.subviews.lastObject != self.overlay) {
+        [hostView bringSubviewToFront:self.overlay];
     }
 
     IPBorderPoint border = IPPointOnRoundedRect(islandRect, cornerRadius,
@@ -554,9 +757,11 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 
     // Near the bottom it is a little larger; near the top it is smaller.
     // That gives depth and also stops the ears being cut off by the screen.
-    CGFloat depthScale = 0.78 + border.depth * 0.30;
-    CGFloat scale = 0.59 * depthScale * gIPSizeMultiplier;
-    CGFloat outwardOffset = 6.5 * scale / 0.59;
+    CGFloat depthScale = 0.72 + border.depth * 0.32;
+    CGFloat scale = 0.54 * depthScale * gIPSizeMultiplier;
+    // Feet end near local y = +17. A 13-unit outward offset puts the legs
+    // across the border line while keeping the body outside it.
+    CGFloat outwardOffset = 13.0 * scale;
 
     CGPoint center = CGPointMake(border.point.x + border.outward.x * outwardOffset,
                                  border.point.y + border.outward.y * outwardOffset);
@@ -568,10 +773,11 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
     CGFloat halfWidth = 32.0 * scale;
     CGFloat halfHeight = 22.0 * scale;
     center.x = MIN(MAX(center.x, halfWidth * 0.72),
-                   CGRectGetWidth(window.bounds) - halfWidth * 0.72);
-    center.y = MIN(MAX(center.y, halfHeight * 0.78),
-                   CGRectGetHeight(window.bounds) - halfHeight * 0.72);
+                   CGRectGetWidth(hostBounds) - halfWidth * 0.72);
+    center.y = MIN(MAX(center.y, halfHeight * 0.92),
+                   CGRectGetHeight(hostBounds) - halfHeight * 0.72);
 
+    self.overlay.customImage = gIPUseCustomImage ? gIPCustomImage : nil;
     self.overlay.hidden = NO;
     self.overlay.center = center;
     self.overlay.transform = CGAffineTransformScale(
@@ -655,13 +861,6 @@ static void IPInstallHooks(void) {
                                         (__bridge CFStringRef)kIPPreferencesNotification,
                                         NULL,
                                         CFNotificationSuspensionBehaviorDeliverImmediately);
-
-        // 设置页改完参数后即使通知没送到，也每隔 2 秒对一次偏好，避免岛上皮卡丘不动。
-        [NSTimer scheduledTimerWithTimeInterval:2.0
-                                        repeats:YES
-                                          block:^(NSTimer *timer) {
-            IPReloadPreferences();
-        }];
 
         dispatch_async(dispatch_get_main_queue(), ^{
             IPInstallHooks();
