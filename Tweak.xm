@@ -4781,8 +4781,9 @@ static void NPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger co
                                                         scale);
     [self setBubbleText:@"✉️"];
 
-    // 压到灵动岛通知横幅下面一点，别挡住刚弹出来的通知
-    CGFloat centerY = 142.0;
+    // 通知横幅（岛下面那一坨）大概占到 y≈200，把整组宠物压到它下面；
+    // 小屏按屏高比例再算一次，保证不会跑到屏幕中间偏下。
+    CGFloat centerY = MAX(200.0, CGRectGetHeight(bounds) * 0.21);
     CGFloat offscreen = 110.0;
     CGFloat startX = fromRight ? CGRectGetWidth(bounds) + offscreen : -offscreen;
     CGFloat stopX = CGRectGetMidX(bounds);
