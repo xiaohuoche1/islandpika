@@ -2,6 +2,7 @@
 #import <UIKit/UIKit.h>
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
+#import <ImageIO/ImageIO.h>
 #import <math.h>
 
 static NSString * const kIPPreferencesPath = @"/var/mobile/Library/Preferences/com.jiboteng.islandpika.plist";
@@ -34,30 +35,45 @@ static NSString *IPExistingCustomImagePath(NSTimeInterval *outModified) {
     return nil;
 }
 
+// 用 ImageIO 生成缩略图来解码：无论用户塞进来多大的图，解码上限都是 256px，
+// 不会在 SpringBoard 里整张解码造成内存暴涨被系统杀掉。
+static UIImage *IPDecodeCustomImage(NSString *path) {
+    if (path.length == 0) return nil;
+    NSURL *url = [NSURL fileURLWithPath:path];
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+    if (!source) return nil;
+
+    NSDictionary *options = @{
+        (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+        (id)kCGImageSourceThumbnailMaxPixelSize: @(256),
+        (id)kCGImageSourceShouldCacheImmediately: @YES,
+    };
+    CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(
+        source, 0, (__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    if (!thumbnail) return nil;
+
+    UIImage *image = [UIImage imageWithCGImage:thumbnail
+                                         scale:2.0
+                                   orientation:UIImageOrientationUp];
+    CGImageRelease(thumbnail);
+    return image;
+}
+
 static void IPLoadCustomImageIfNeeded(BOOL force) {
     NSTimeInterval modified = 0;
     NSString *path = IPExistingCustomImagePath(&modified);
     if (!force && modified == gIPCustomImageModifiedTime) return;
     gIPCustomImageModifiedTime = modified;
-    gIPCustomImage = path ? [UIImage imageWithContentsOfFile:path] : nil;
-}
 
-static id IPPrefValue(NSString *key) {
-    // 优先走 cfprefsd（和设置 App 写入的完全同一个域，不依赖 plist 是否已落盘）
-    id value = nil;
-    CFPropertyListRef copied = CFPreferencesCopyAppValue((__bridge CFStringRef)key,
-                                                        (__bridge CFStringRef)kIPPreferencesDomain);
-    if (copied) {
-        value = (__bridge_transfer id)copied;
+    UIImage *image = nil;
+    @try {
+        image = IPDecodeCustomImage(path);
+    } @catch (__unused NSException *exception) {
+        image = nil;
     }
-    if (!value) {
-        // 兜底：直接读 plist（有些越狱环境 cfprefsd 还没刷新）
-        NSDictionary *filePrefs = [NSDictionary dictionaryWithContentsOfFile:kIPPreferencesPath];
-        if ([filePrefs isKindOfClass:[NSDictionary class]]) {
-            value = filePrefs[key];
-        }
-    }
-    return value;
+    gIPCustomImage = image;
 }
 
 static void IPReloadPreferences(void) {
@@ -80,7 +96,7 @@ static void IPReloadPreferences(void) {
         ? MIN(MAX(speed.doubleValue, 0.05), 0.80) : 0.30;
     gIPSizeMultiplier = [size isKindOfClass:[NSNumber class]]
         ? MIN(MAX(size.doubleValue, 0.50), 2.00) : 1.0;
-    IPLoadCustomImageIfNeeded(YES);
+    IPLoadCustomImageIfNeeded(NO);
 }
 
 static void IPPreferencesChanged(CFNotificationCenterRef center,
@@ -298,6 +314,14 @@ static void IPDrawPig(CGContextRef ctx, BOOL legPhase) {
 }
 
 - (void)drawRect:(CGRect)rect {
+    @try {
+        [self ip_drawPetInRect:rect];
+    } @catch (__unused NSException *exception) {
+        // 任何绘制异常都不能把 SpringBoard 带走
+    }
+}
+
+- (void)ip_drawPetInRect:(CGRect)rect {
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (!ctx) return;
 
@@ -328,9 +352,12 @@ static void IPDrawPig(CGContextRef ctx, BOOL legPhase) {
                                          drawSize.width,
                                          drawSize.height);
             CGContextSaveGState(ctx);
-            CGContextSetShadowWithColor(ctx, CGSizeMake(0, 1.5), 3.0,
-                                        IPColor(0, 0, 0, 0.28).CGColor);
-            [self.customImage drawInRect:drawRect];
+            CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+            @try {
+                [self.customImage drawInRect:drawRect];
+            } @catch (__unused NSException *exception) {
+                // 图片本身有问题就当作没图，不能让 SpringBoard 崩
+            }
             CGContextRestoreGState(ctx);
             return;
         }

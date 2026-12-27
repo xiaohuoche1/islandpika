@@ -3,10 +3,11 @@
 #import <UIKit/UIKit.h>
 #import <notify.h>
 #import <PhotosUI/PhotosUI.h>
+#import <ImageIO/ImageIO.h>
 
 static NSString * const kIPDomain = @"com.jiboteng.islandpika";
 static NSString * const kIPNotification = @"com.jiboteng.islandpika/preferences.changed";
-static NSString * const kIPVersion = @"1.3.0";
+static NSString * const kIPVersion = @"1.3.1";
 static NSString * const kIPSeenVersionKey = @"seenVersion";
 static NSString * const kIPRepoURLString = @"https://xiaohuoche1.github.io/jibo-repo/";
 
@@ -48,6 +49,11 @@ static const int kIPCustomImageDirectoryCount = 2;
 }
 
 - (NSArray<NSString *> *)changelogForVersion:(NSString *)version {
+    if ([version isEqualToString:@"1.3.1"]) {
+        return @[ @"修自定义图片导致安全模式：图片改用缩略图方式解码，最大只解 256px",
+                  @"绘制加了异常保护，坏图/超大图不会再让桌面崩溃",
+                  @"选完图会回读校验，存的图打不开就直接删掉并提示失败" ];
+    }
     if ([version isEqualToString:@"1.3.0"]) {
         return @[ @"皮卡丘、开心猪各自独立开关，可以同时出现，也能只留一只",
                   @"新宠物「开心猪」上线：粉粉的小猪，卷尾巴、会甩腿",
@@ -148,6 +154,25 @@ static const int kIPCustomImageDirectoryCount = 2;
                                      error:NULL];
         NSString *path = [directory stringByAppendingPathComponent:@"custom.png"];
         saved = [pngData writeToFile:path options:NSDataWritingAtomic error:&error];
+        if (saved) {
+            // 回读校验：解码不了说明文件坏了（或不是合法 PNG），删掉重来，
+            // 否则 SpringBoard 侧解码会直接崩进安全模式。
+            CGImageSourceRef source = CGImageSourceCreateWithURL(
+                (__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+            if (source) {
+                CGImageRef imageRef = CGImageSourceCreateImageAtIndex(source, 0, NULL);
+                CFRelease(source);
+                if (imageRef) {
+                    CGImageRelease(imageRef);
+                } else {
+                    [fileManager removeItemAtPath:path error:nil];
+                    saved = NO;
+                }
+            } else {
+                [fileManager removeItemAtPath:path error:nil];
+                saved = NO;
+            }
+        }
     }
 
     if (!saved) {
