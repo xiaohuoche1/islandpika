@@ -25,6 +25,8 @@ static CGFloat gIPLapsPerSecond = 0.30;
 static CGFloat gIPSizeMultiplier = 1.0;
 static UIImage *gIPCustomImage = nil;
 static NSTimeInterval gIPCustomImageModifiedTime = 0;
+static BOOL gIPAvoidLandscape = YES;
+static BOOL gIPAvoidGame = YES;
 
 static NSString *IPExistingCustomImagePath(NSTimeInterval *outModified) {
     NSFileManager *fm = [NSFileManager defaultManager];
@@ -151,9 +153,6 @@ static void IPPreferencesChanged(CFNotificationCenterRef center,
 }
 
 #pragma mark - 自动规避（横屏 / 游戏）
-
-static BOOL gIPAvoidLandscape = YES;
-static BOOL gIPAvoidGame = YES;
 
 typedef id (*IPAnyIMP)(id, SEL);
 typedef BOOL (*IPFlagIMP)(id, SEL);
@@ -865,7 +864,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
     CGPathRelease(path);
 }
 
-@endd
+@end
 
 #pragma mark - Manager
 
