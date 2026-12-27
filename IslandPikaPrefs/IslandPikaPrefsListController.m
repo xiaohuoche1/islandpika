@@ -6,6 +6,8 @@
 
 static NSString * const kIPDomain = @"com.jiboteng.islandpika";
 static NSString * const kIPNotification = @"com.jiboteng.islandpika/preferences.changed";
+static NSString * const kIPVersion = @"1.3.0";
+static NSString * const kIPSeenVersionKey = @"seenVersion";
 static NSString * const kIPRepoURLString = @"https://xiaohuoche1.github.io/jibo-repo/";
 
 // 两个候选目录都试一遍：设置 App 沙盒里 /var/mobile/Library/IslandPika 可能写不进去，
@@ -43,6 +45,55 @@ static const int kIPCustomImageDirectoryCount = 2;
     CFPreferencesAppSynchronize((__bridge CFStringRef)kIPDomain);
     [self postPreferencesChanged];
     [self reloadSpecifiers];
+}
+
+- (NSArray<NSString *> *)changelogForVersion:(NSString *)version {
+    if ([version isEqualToString:@"1.3.0"]) {
+        return @[ @"皮卡丘、开心猪各自独立开关，可以同时出现，也能只留一只",
+                  @"新宠物「开心猪」上线：粉粉的小猪，卷尾巴、会甩腿",
+                  @"自定义图片也变成独立开关，不再顶掉皮卡丘",
+                  @"更新提示改到设置页里弹，不再盖在桌面上" ];
+    }
+    if ([version isEqualToString:@"1.2.0"]) {
+        return @[ @"设置里的开关、速度、大小改完立刻生效",
+                  @"相册选图改用系统相册选择器，另加「从剪贴板使用图片」",
+                  @"换了新图标" ];
+    }
+    return @[ @"修复与优化若干细节" ];
+}
+
+- (void)showUpdateNoticeIfNeeded {
+    CFPropertyListRef copied = CFPreferencesCopyAppValue(
+        (__bridge CFStringRef)kIPSeenVersionKey, (__bridge CFStringRef)kIPDomain);
+    NSString *seen = copied ? (__bridge_transfer NSString *)copied : nil;
+    if (![seen isKindOfClass:[NSString class]]) seen = nil;
+    if ([seen isEqualToString:kIPVersion]) return;
+
+    CFPreferencesSetAppValue((__bridge CFStringRef)kIPSeenVersionKey,
+                             (__bridge CFStringRef)kIPVersion,
+                             (__bridge CFStringRef)kIPDomain);
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kIPDomain);
+
+    NSArray<NSString *> *lines = [self changelogForVersion:kIPVersion];
+    NSMutableString *message = [NSMutableString string];
+    for (NSString *line in lines) {
+        if (message.length > 0) [message appendString:@"\n"];
+        [message appendFormat:@"· %@", line];
+    }
+
+    UIAlertController *alert = [UIAlertController
+        alertControllerWithTitle:[NSString stringWithFormat:@"灵动岛宠物 %@ 更新内容", kIPVersion]
+                         message:message
+                  preferredStyle:UIAlertControllerStyleAlert];
+    [alert addAction:[UIAlertAction actionWithTitle:@"知道了"
+                                              style:UIAlertActionStyleDefault
+                                            handler:nil]];
+    [self presentViewController:alert animated:YES completion:nil];
+}
+
+- (void)viewDidAppear:(BOOL)animated {
+    [super viewDidAppear:animated];
+    [self showUpdateNoticeIfNeeded];
 }
 
 - (void)showMessage:(NSString *)message title:(NSString *)title {

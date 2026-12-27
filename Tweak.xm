@@ -11,6 +11,8 @@ static NSString * const kIPCustomImagePaths[] = { @"/var/mobile/Library/IslandPi
 static const int kIPCustomImagePathCount = 2;
 
 static BOOL gIPEnabled = YES;
+static BOOL gIPPikachu = YES;
+static BOOL gIPPig = NO;
 static BOOL gIPSimulatedIsland = YES;
 static BOOL gIPUseCustomImage = NO;
 static CGFloat gIPLapsPerSecond = 0.30;
@@ -31,8 +33,6 @@ static NSString *IPExistingCustomImagePath(NSTimeInterval *outModified) {
     if (outModified) *outModified = 0;
     return nil;
 }
-
-static void IPDismissUpdateNotice(void);
 
 static void IPLoadCustomImageIfNeeded(BOOL force) {
     NSTimeInterval modified = 0;
@@ -62,12 +62,16 @@ static id IPPrefValue(NSString *key) {
 
 static void IPReloadPreferences(void) {
     NSNumber *enabled = IPPrefValue(@"enabled");
+    NSNumber *pikachu = IPPrefValue(@"pikachuEnabled");
+    NSNumber *pig = IPPrefValue(@"pigEnabled");
     NSNumber *simulatedIsland = IPPrefValue(@"simulatedIsland");
     NSNumber *useCustomImage = IPPrefValue(@"useCustomImage");
     NSNumber *speed = IPPrefValue(@"lapsPerSecond");
     NSNumber *size = IPPrefValue(@"sizeMultiplier");
 
     gIPEnabled = [enabled isKindOfClass:[NSNumber class]] ? enabled.boolValue : YES;
+    gIPPikachu = [pikachu isKindOfClass:[NSNumber class]] ? pikachu.boolValue : YES;
+    gIPPig = [pig isKindOfClass:[NSNumber class]] ? pig.boolValue : NO;
     gIPSimulatedIsland = [simulatedIsland isKindOfClass:[NSNumber class]]
         ? simulatedIsland.boolValue : YES;
     gIPUseCustomImage = [useCustomImage isKindOfClass:[NSNumber class]]
@@ -164,8 +168,100 @@ static void IPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger co
     CGContextRestoreGState(ctx);
 }
 
+static void IPDrawPig(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(1.00, 0.63, 0.74, 1.0);
+    UIColor *light = IPColor(1.00, 0.80, 0.87, 1.0);
+    UIColor *dark = IPColor(0.87, 0.43, 0.57, 1.0);
+    UIColor *snout = IPColor(1.00, 0.74, 0.82, 1.0);
+    UIColor *ink = IPColor(0.32, 0.10, 0.18, 1.0);
+    CGFloat swing = legPhase ? 1.5 : -1.5;
+    CGFloat bob = legPhase ? -0.7 : 0.7;
+    CGContextTranslateCTM(ctx, 0, bob);
+
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, IPColor(0, 0, 0, 0.24).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(-17, 12.5, 34, 6));
+    CGContextRestoreGState(ctx);
+
+    // 卷尾巴
+    CGContextSaveGState(ctx);
+    CGContextSetStrokeColorWithColor(ctx, dark.CGColor);
+    CGContextSetLineWidth(ctx, 1.5);
+    CGContextBeginPath(ctx);
+    for (int i = 0; i <= 44; i++) {
+        CGFloat t = (CGFloat)i / 44.0;
+        CGFloat angle = t * 6.6;
+        CGFloat r = 1.0 + 4.4 * (1.0 - t);
+        CGFloat x = -13.5 + cos(angle) * r;
+        CGFloat y = -1.5 + sin(angle) * r;
+        if (i == 0) CGContextMoveToPoint(ctx, x, y); else CGContextAddLineToPoint(ctx, x, y);
+    }
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+
+    // 四条腿（前后交替摆动）
+    CGFloat legX[] = {-8.5, -3.5, 6.0, 11.0};
+    for (int i = 0; i < 4; i++) {
+        CGFloat phase = (i == 0 || i == 3) ? swing : -swing;
+        UIBezierPath *leg = [UIBezierPath bezierPathWithRoundedRect:
+            CGRectMake(legX[i] + phase - 1.9, 7.5, 3.8, 9.0) cornerRadius:1.9];
+        [dark setFill];
+        [leg fill];
+    }
+
+    // 身体
+    UIBezierPath *body = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(-14.5, -10.0, 27.0, 21.0)];
+    [base setFill];
+    [body fill];
+
+    // 头
+    UIBezierPath *head = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(1.0, -11.5, 19.5, 19.0)];
+    [base setFill];
+    [head fill];
+
+    // 耳朵
+    CGPoint earL[] = { CGPointMake(4.0, -9.0), CGPointMake(6.6, -16.4), CGPointMake(10.4, -9.4) };
+    CGPoint earR[] = { CGPointMake(10.6, -9.6), CGPointMake(14.4, -15.6), CGPointMake(17.0, -8.0) };
+    IPDrawPolygon(ctx, earL, 3, dark, IPColor(0.62, 0.26, 0.38, 0.5));
+    IPDrawPolygon(ctx, earR, 3, dark, IPColor(0.62, 0.26, 0.38, 0.5));
+
+    // 猪鼻
+    UIBezierPath *nose = [UIBezierPath bezierPathWithRoundedRect:
+        CGRectMake(15.0, -2.2, 8.0, 6.6) cornerRadius:3.3];
+    [snout setFill];
+    [nose fill];
+    [dark setStroke];
+    nose.lineWidth = 0.7;
+    [nose stroke];
+    CGContextSetFillColorWithColor(ctx, ink.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(16.9, 0.0, 1.7, 2.4));
+    CGContextFillEllipseInRect(ctx, CGRectMake(19.6, 0.0, 1.7, 2.4));
+
+    // 眼睛（带高光）
+    CGContextSetFillColorWithColor(ctx, ink.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(10.0, -7.0, 2.7, 2.9));
+    CGContextSetFillColorWithColor(ctx, IPColor(1, 1, 1, 0.95).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(10.6, -6.6, 1.0, 1.1));
+
+    // 腮红 + 笑嘴
+    CGContextSetFillColorWithColor(ctx, IPColor(1.0, 0.45, 0.55, 0.42).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(6.2, -0.6, 4.0, 2.6));
+    CGContextSetStrokeColorWithColor(ctx, ink.CGColor);
+    CGContextSetLineWidth(ctx, 0.9);
+    CGContextBeginPath(ctx);
+    CGContextAddArc(ctx, 13.4, 2.4, 2.6, 0.18 * M_PI, 0.82 * M_PI, 0);
+    CGContextStrokePath(ctx);
+
+    // 额头高光
+    CGContextSetFillColorWithColor(ctx, IPColor(1, 1, 1, 0.38).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(4.0, -9.4, 6.0, 3.4));
+}
+
 @interface IPPikachuView : UIView
 @property (nonatomic, assign) BOOL legPhase;
+@property (nonatomic, assign) NSInteger petStyle;
 @property (nonatomic, strong) UIImage *customImage;
 @end
 
@@ -189,6 +285,12 @@ static void IPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger co
     [self setNeedsDisplay];
 }
 
+- (void)setPetStyle:(NSInteger)petStyle {
+    if (_petStyle == petStyle) return;
+    _petStyle = petStyle;
+    [self setNeedsDisplay];
+}
+
 - (void)setCustomImage:(UIImage *)customImage {
     if (_customImage == customImage) return;
     _customImage = customImage;
@@ -202,6 +304,11 @@ static void IPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger co
     CGContextTranslateCTM(ctx, CGRectGetMidX(rect), CGRectGetMidY(rect));
     CGContextSetLineCap(ctx, kCGLineCapRound);
     CGContextSetLineJoin(ctx, kCGLineJoinRound);
+
+    if (self.petStyle == 1) {
+        IPDrawPig(ctx, self.legPhase);
+        return;
+    }
 
     if (self.customImage) {
         CGSize imageSize = self.customImage.size;
@@ -432,7 +539,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 @property (nonatomic, weak) UIWindow *fallbackWindow;
 @property (nonatomic, strong) UIWindow *simulatedWindow;
 @property (nonatomic, strong) IPFallbackIslandView *simulatedIslandView;
-@property (nonatomic, strong) IPPikachuView *overlay;
+@property (nonatomic, strong) NSArray<IPPikachuView *> *pets;
 @property (nonatomic, strong) CADisplayLink *displayLink;
 @property (nonatomic, strong) NSTimer *scanTimer;
 @property (nonatomic, assign) CFTimeInterval lastTimestamp;
@@ -463,8 +570,15 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         _candidates = [NSHashTable weakObjectsHashTable];
         _simulatedIslandView = [[IPFallbackIslandView alloc] initWithFrame:CGRectZero];
         _simulatedIslandView.hidden = YES;
-        _overlay = [[IPPikachuView alloc] initWithFrame:CGRectMake(0, 0, 64, 44)];
-        _overlay.hidden = YES;
+        NSMutableArray *pets = [NSMutableArray array];
+        for (NSInteger style = 0; style < 3; style++) {
+            IPPikachuView *pet = [[IPPikachuView alloc] initWithFrame:
+                                  CGRectMake(0, 0, 64, 54)];
+            pet.petStyle = style;
+            pet.hidden = YES;
+            [pets addObject:pet];
+        }
+        _pets = pets;
     }
     return self;
 }
@@ -496,7 +610,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 
 - (void)registerCandidate:(UIView *)view {
     if (![view isKindOfClass:[UIView class]]) return;
-    if (view == self.overlay || view == self.simulatedIslandView) return;
+    if ([self.pets containsObject:view] || view == self.simulatedIslandView) return;
     if (![self.candidates containsObject:view]) {
         [self.candidates addObject:view];
     }
@@ -538,10 +652,6 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         // SpringBoard internals vary by iOS build. Failing a scan should
         // never take SpringBoard down; the next scan can try again.
     }
-}
-
-- (void)dismissNoticeTap:(UITapGestureRecognizer *)gesture {
-    IPDismissUpdateNotice();
 }
 
 - (void)scanTimerFired:(NSTimer *)timer {
@@ -694,9 +804,20 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
                       height);
 }
 
+- (BOOL)petVisibleForStyle:(NSInteger)style {
+    if (!gIPEnabled) return NO;
+    if (style == 0) return gIPPikachu;
+    if (style == 1) return gIPPig;
+    return gIPUseCustomImage && gIPCustomImage != nil;
+}
+
+- (void)hideAllPets {
+    for (IPPikachuView *pet in self.pets) pet.hidden = YES;
+}
+
 - (void)tick:(CADisplayLink *)displayLink {
     if (!gIPEnabled) {
-        self.overlay.hidden = YES;
+        [self hideAllPets];
         self.simulatedIslandView.hidden = YES;
         self.simulatedWindow.hidden = YES;
         self.lastTimestamp = displayLink.timestamp;
@@ -736,7 +857,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         // After that, iOS 15 and non-Dynamic-Island models get a simulated
         // island so the tweak still works across the full target range.
         if (!gIPSimulatedIsland || now - self.firstMissingIslandTime < 2.5) {
-            self.overlay.hidden = YES;
+            [self hideAllPets];
             self.simulatedIslandView.hidden = YES;
             self.simulatedWindow.hidden = YES;
             return;
@@ -759,50 +880,60 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         self.simulatedIslandView.hidden = NO;
     }
 
-    if (self.overlay.superview != hostView) {
-        [self.overlay removeFromSuperview];
-        [hostView addSubview:self.overlay];
-    }
     if (usingSimulatedIsland) {
         [hostView bringSubviewToFront:self.simulatedIslandView];
     }
-    if (hostView.subviews.lastObject != self.overlay) {
-        [hostView bringSubviewToFront:self.overlay];
+
+    // 每只宠物在跑道上的起始位置错开，避免叠在一起
+    static const CGFloat offsets[3] = { 0.0, 0.52, 0.26 };
+
+    for (NSInteger index = 0; index < (NSInteger)self.pets.count; index++) {
+        IPPikachuView *pet = self.pets[index];
+        if (![self petVisibleForStyle:index]) {
+            pet.hidden = YES;
+            continue;
+        }
+        if (pet.superview != hostView) {
+            [pet removeFromSuperview];
+            [hostView addSubview:pet];
+        }
+
+        CGFloat fraction = self.lapFraction + offsets[index];
+        fraction -= floor(fraction);
+
+        IPBorderPoint border = IPPointOnRoundedRect(islandRect, cornerRadius, fraction);
+
+        // Near the bottom it is a little larger; near the top it is smaller.
+        // That gives depth and also stops the ears being cut off by the screen.
+        CGFloat depthScale = 0.72 + border.depth * 0.32;
+        CGFloat scale = 0.54 * depthScale * gIPSizeMultiplier;
+        // Feet end near local y = +17. A 13-unit outward offset puts the legs
+        // across the border line while keeping the body outside it.
+        CGFloat outwardOffset = 13.0 * scale;
+
+        CGPoint center = CGPointMake(border.point.x + border.outward.x * outwardOffset,
+                                     border.point.y + border.outward.y * outwardOffset);
+
+        CGFloat halfWidth = 32.0 * scale;
+        CGFloat halfHeight = 22.0 * scale;
+        center.x = MIN(MAX(center.x, halfWidth * 0.72),
+                       CGRectGetWidth(hostBounds) - halfWidth * 0.72);
+        center.y = MIN(MAX(center.y, halfHeight * 0.92),
+                       CGRectGetHeight(hostBounds) - halfHeight * 0.72);
+
+        if (index == 2) pet.customImage = gIPCustomImage;
+        pet.hidden = NO;
+        pet.center = center;
+        pet.transform = CGAffineTransformScale(
+            CGAffineTransformMakeRotation(border.tangentAngle), scale, scale);
+
+        CGFloat travelled = fraction * border.perimeter;
+        pet.legPhase = ((NSInteger)floor(travelled / 9.0) % 2) == 0;
     }
 
-    IPBorderPoint border = IPPointOnRoundedRect(islandRect, cornerRadius,
-                                                 self.lapFraction);
-
-    // Near the bottom it is a little larger; near the top it is smaller.
-    // That gives depth and also stops the ears being cut off by the screen.
-    CGFloat depthScale = 0.72 + border.depth * 0.32;
-    CGFloat scale = 0.54 * depthScale * gIPSizeMultiplier;
-    // Feet end near local y = +17. A 13-unit outward offset puts the legs
-    // across the border line while keeping the body outside it.
-    CGFloat outwardOffset = 13.0 * scale;
-
-    CGPoint center = CGPointMake(border.point.x + border.outward.x * outwardOffset,
-                                 border.point.y + border.outward.y * outwardOffset);
-
-    // The physical island is only about 11pt from the top of the display.
-    // Keep most of the character on-screen there instead of letting it look
-    // stuck or sliced by the top edge; its feet then sit just inside the
-    // top border for that short stretch.
-    CGFloat halfWidth = 32.0 * scale;
-    CGFloat halfHeight = 22.0 * scale;
-    center.x = MIN(MAX(center.x, halfWidth * 0.72),
-                   CGRectGetWidth(hostBounds) - halfWidth * 0.72);
-    center.y = MIN(MAX(center.y, halfHeight * 0.92),
-                   CGRectGetHeight(hostBounds) - halfHeight * 0.72);
-
-    self.overlay.customImage = gIPUseCustomImage ? gIPCustomImage : nil;
-    self.overlay.hidden = NO;
-    self.overlay.center = center;
-    self.overlay.transform = CGAffineTransformScale(
-        CGAffineTransformMakeRotation(border.tangentAngle), scale, scale);
-
-    CGFloat travelled = self.lapFraction * border.perimeter;
-    self.overlay.legPhase = ((NSInteger)floor(travelled / 9.0) % 2) == 0;
+    for (IPPikachuView *pet in self.pets) {
+        if (!pet.hidden) [hostView bringSubviewToFront:pet];
+    }
 }
 
 @end
@@ -868,154 +999,6 @@ static void IPInstallHooks(void) {
 }
 
 
-#pragma mark - 更新提示
-
-static NSString * const kIPVersion = @"1.2.0";
-static NSString * const kIPSeenVersionPath =
-    @"/var/mobile/Library/Preferences/com.jiboteng.islandpika.seenversion";
-static UIWindow *gIPNoticeWindow = nil;
-
-static NSArray<NSString *> *IPChangelogForVersion(NSString *version) {
-    if ([version isEqualToString:@"1.2.0"]) {
-        return @[ @"设置里的开关、速度、大小现在改完立刻生效，关掉就马上隐藏",
-                  @"换了新图标：灵动岛 + 宠物猫头",
-                  @"从相册选图的保存方式更稳，选完会提示成功" ];
-    }
-    if ([version isEqualToString:@"1.1.0"]) {
-        return @[ @"可以换成自己相册里的宠物图片",
-                  @"速度、大小改成滑杆无级调节" ];
-    }
-    return @[ @"修复与优化若干细节" ];
-}
-
-static void IPDismissUpdateNotice(void) {
-    UIWindow *window = gIPNoticeWindow;
-    if (!window) return;
-    gIPNoticeWindow = nil;
-    [UIView animateWithDuration:0.22 animations:^{
-        window.alpha = 0.0;
-    } completion:^(BOOL finished) {
-        window.hidden = YES;
-        window.rootViewController = nil;
-    }];
-}
-
-static void IPShowUpdateNotice(NSString *version) {
-    if (gIPNoticeWindow) return;
-
-    UIWindow *window = nil;
-    CGRect bounds = [UIScreen mainScreen].bounds;
-    if (@available(iOS 13.0, *)) {
-        UIWindowScene *scene = nil;
-        for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
-            if (![candidate isKindOfClass:[UIWindowScene class]]) continue;
-            if (candidate.activationState == UISceneActivationStateForegroundActive) {
-                scene = (UIWindowScene *)candidate;
-                break;
-            }
-            if (!scene) scene = (UIWindowScene *)candidate;
-        }
-        if (scene) window = [[UIWindow alloc] initWithWindowScene:scene];
-    }
-    if (!window) window = [[UIWindow alloc] initWithFrame:bounds];
-
-    window.frame = bounds;
-    window.windowLevel = UIWindowLevelStatusBar + 300.0;
-    window.backgroundColor = [UIColor clearColor];
-    window.rootViewController = [[UIViewController alloc] init];
-    window.rootViewController.view.backgroundColor = [UIColor clearColor];
-    window.hidden = NO;
-    window.alpha = 0.0;
-    gIPNoticeWindow = window;
-
-    UIView *host = window.rootViewController.view;
-
-    UIVisualEffectView *card = [[UIVisualEffectView alloc]
-        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
-    card.layer.cornerRadius = 18.0;
-    card.layer.cornerCurve = kCACornerCurveContinuous;
-    card.layer.masksToBounds = YES;
-    card.translatesAutoresizingMaskIntoConstraints = NO;
-    [host addSubview:card];
-
-    UILabel *title = [[UILabel alloc] init];
-    title.text = [NSString stringWithFormat:@"灵动岛宠物 %@ 已更新", version];
-    title.font = [UIFont boldSystemFontOfSize:16.0];
-    title.textAlignment = NSTextAlignmentCenter;
-    title.numberOfLines = 0;
-
-    NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
-    paragraph.lineSpacing = 4.0;
-    NSArray<NSString *> *lines = IPChangelogForVersion(version);
-    NSMutableString *bodyText = [NSMutableString string];
-    for (NSString *line in lines) {
-        if (bodyText.length > 0) [bodyText appendString:@"\n"];
-        [bodyText appendFormat:@"· %@", line];
-    }
-    UILabel *body = [[UILabel alloc] init];
-    body.attributedText = [[NSAttributedString alloc]
-        initWithString:bodyText
-            attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:13.0],
-                          NSForegroundColorAttributeName: [UIColor secondaryLabelColor],
-                          NSParagraphStyleAttributeName: paragraph }];
-    body.numberOfLines = 0;
-
-    UILabel *hint = [[UILabel alloc] init];
-    hint.text = @"点一下关闭";
-    hint.font = [UIFont systemFontOfSize:11.0];
-    hint.textColor = [UIColor tertiaryLabelColor];
-    hint.textAlignment = NSTextAlignmentCenter;
-
-    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[title, body, hint]];
-    stack.axis = UILayoutConstraintAxisVertical;
-    stack.spacing = 8.0;
-    stack.alignment = UIStackViewAlignmentFill;
-    stack.translatesAutoresizingMaskIntoConstraints = NO;
-    [card.contentView addSubview:stack];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [card.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
-        [card.topAnchor constraintEqualToAnchor:host.topAnchor constant:bounds.size.height * 0.26],
-        [card.widthAnchor constraintEqualToConstant:300.0],
-
-        [stack.topAnchor constraintEqualToAnchor:card.contentView.topAnchor constant:18.0],
-        [stack.leadingAnchor constraintEqualToAnchor:card.contentView.leadingAnchor constant:18.0],
-        [stack.trailingAnchor constraintEqualToAnchor:card.contentView.trailingAnchor constant:-18.0],
-        [stack.bottomAnchor constraintEqualToAnchor:card.contentView.bottomAnchor constant:-16.0],
-    ]];
-
-    [card addGestureRecognizer:[[UITapGestureRecognizer alloc]
-        initWithTarget:[IPManager sharedManager] action:@selector(dismissNoticeTap:)]];
-
-    [UIView animateWithDuration:0.28 animations:^{
-        window.alpha = 1.0;
-    }];
-
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(7.0 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        IPDismissUpdateNotice();
-    });
-}
-
-static void IPShowUpdateNoticeIfNeeded(void) {
-    NSString *seen = [NSString stringWithContentsOfFile:kIPSeenVersionPath
-                                               encoding:NSUTF8StringEncoding
-                                                  error:NULL];
-    seen = [seen stringByTrimmingCharactersInSet:
-            [NSCharacterSet whitespaceAndNewlineCharacterSet]];
-    if ([seen isEqualToString:kIPVersion]) return;
-
-    [kIPVersion writeToFile:kIPSeenVersionPath
-                 atomically:YES
-                   encoding:NSUTF8StringEncoding
-                      error:NULL];
-
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        IPShowUpdateNotice(kIPVersion);
-    });
-}
-
 %ctor {
     @autoreleasepool {
         NSString *bundleID = [NSBundle mainBundle].bundleIdentifier;
@@ -1032,7 +1015,6 @@ static void IPShowUpdateNoticeIfNeeded(void) {
         dispatch_async(dispatch_get_main_queue(), ^{
             IPInstallHooks();
             [[IPManager sharedManager] start];
-            IPShowUpdateNoticeIfNeeded();
 
             // Private classes and the aperture window can appear a little
             // after SpringBoard starts, so retry briefly without polling
