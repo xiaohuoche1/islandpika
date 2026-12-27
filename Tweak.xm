@@ -1424,6 +1424,3321 @@ static void IPInstallHooks(void) {
 }
 
 
+
+#pragma mark - ChargePet 模块（并入灵动岛宠物）
+
+// ChargePet 0.1.0 — 锁屏充电宠物
+// SpringBoard-only. Plug in: pet swims up from the bottom of the screen and
+// bobs around with a battery bubble. Unplug: it swims away. Full: "充满啦".
+// Reuses the IslandPika custom image when present; otherwise draws a simple
+// Pikachu-ish pet. All private-class hooks are guarded: missing class or
+// method simply means that extra never installs — it must never crash.
+
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+#import <ImageIO/ImageIO.h>
+#import <math.h>
+
+static NSString * const kCPPreferencesPath = @"/var/mobile/Library/Preferences/com.jiboteng.islandpika.plist";
+static NSString * const kCPPreferencesNotification = @"com.jiboteng.islandpika/preferences.changed";
+
+static NSString * const kCPPreferencesDomain = @"com.jiboteng.islandpika";
+
+// 设置 App 写的是 cfprefsd 里的域，plist 文件不一定马上落盘；两边合并读，
+// 以 cfprefsd 为准，文件当兜底。这样改完设置立刻生效，不会读不到值。
+static NSDictionary *CPMergedPreferences(void) {
+    NSMutableDictionary *merged = [NSMutableDictionary dictionary];
+    NSDictionary *filePrefs = [NSDictionary dictionaryWithContentsOfFile:kCPPreferencesPath];
+    if ([filePrefs isKindOfClass:[NSDictionary class]]) {
+        [merged addEntriesFromDictionary:filePrefs];
+    }
+    CFPropertyListRef copied = CFPreferencesCopyMultiple(
+        NULL,
+        (__bridge CFStringRef)kCPPreferencesDomain,
+        kCFPreferencesCurrentUser,
+        kCFPreferencesAnyHost);
+    if (copied) {
+        NSDictionary *live = (__bridge_transfer NSDictionary *)copied;
+        if ([live isKindOfClass:[NSDictionary class]]) {
+            [merged addEntriesFromDictionary:live];
+        }
+    }
+    return merged;
+}
+
+static UIImage *gCPCustomImage = nil;
+static NSTimeInterval gCPCustomImageModifiedTime = 0;
+
+static NSString * const kCPCustomImagePaths[] = {
+    @"/var/mobile/Library/IslandPika/custom.png",
+    @"/var/mobile/Library/Preferences/IslandPika/custom.png",
+};
+static const int kCPCustomImagePathCount = 2;
+
+static NSString *CPExistingCustomImagePath(NSTimeInterval *outModified) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (int i = 0; i < kCPCustomImagePathCount; i++) {
+        NSDictionary *attributes = [fm attributesOfItemAtPath:kCPCustomImagePaths[i] error:nil];
+        NSTimeInterval modified = [attributes[NSFileModificationDate] timeIntervalSince1970];
+        if (modified > 0) {
+            if (outModified) *outModified = modified;
+            return kCPCustomImagePaths[i];
+        }
+    }
+    if (outModified) *outModified = 0;
+    return nil;
+}
+
+// 用 ImageIO 缩略图解码：用户塞多大的图，解码上限都只有 256px，
+// 不会在 SpringBoard 里整图解码把内存撑爆进安全模式。
+static UIImage *CPDecodeCustomImage(NSString *path) {
+    if (path.length == 0) return nil;
+    NSURL *url = [NSURL fileURLWithPath:path];
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+    if (!source) return nil;
+    NSDictionary *options = @{
+        (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+        (id)kCGImageSourceThumbnailMaxPixelSize: @(256),
+        (id)kCGImageSourceShouldCacheImmediately: @YES,
+    };
+    CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(
+        source, 0, (__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    if (!thumbnail) return nil;
+    UIImage *image = [UIImage imageWithCGImage:thumbnail
+                                         scale:2.0
+                                   orientation:UIImageOrientationUp];
+    CGImageRelease(thumbnail);
+    return image;
+}
+
+static void CPLoadCustomImageIfNeeded(BOOL force) {
+    NSTimeInterval modified = 0;
+    NSString *path = CPExistingCustomImagePath(&modified);
+    if (!force && modified == gCPCustomImageModifiedTime) return;
+    gCPCustomImageModifiedTime = modified;
+    UIImage *image = nil;
+    @try {
+        image = CPDecodeCustomImage(path);
+    } @catch (__unused NSException *exception) {
+        image = nil;
+    }
+    gCPCustomImage = image;
+}
+
+static BOOL gCPEnabled = NO;
+static BOOL gCPShowPercent = YES;
+static CGFloat gCPSizeMultiplier = 1.0;
+
+static void CPReloadPreferences(void) {
+    NSDictionary *prefs = CPMergedPreferences();
+    if (![prefs isKindOfClass:[NSDictionary class]]) {
+        gCPEnabled = NO;
+        gCPShowPercent = YES;
+        gCPSizeMultiplier = 1.0;
+        CPLoadCustomImageIfNeeded(YES);
+        return;
+    }
+    NSNumber *enabled = prefs[@"chargePet"];
+    NSNumber *showPercent = prefs[@"chargePetPercent"];
+    NSNumber *size = prefs[@"chargePetSize"];
+    gCPEnabled = enabled ? enabled.boolValue : NO;
+    gCPShowPercent = showPercent ? showPercent.boolValue : YES;
+    gCPSizeMultiplier = size ? MIN(MAX(size.doubleValue, 0.50), 2.00) : 1.0;
+    CPLoadCustomImageIfNeeded(YES);
+}
+
+#pragma mark - Pet drawing (simplified, front-facing)
+
+static UIColor *CPColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+    return [UIColor colorWithRed:r green:g blue:b alpha:a];
+}
+
+static void CPFillEllipse(CGContextRef ctx, CGRect rect, UIColor *fill) {
+    CGContextSetFillColorWithColor(ctx, fill.CGColor);
+    CGContextFillEllipseInRect(ctx, rect);
+}
+
+static void CPFillPolygon(CGContextRef ctx, const CGPoint *points,
+                          NSUInteger count, UIColor *fill) {
+    if (count < 3) return;
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, points[0].x, points[0].y);
+    for (NSUInteger i = 1; i < count; i++) {
+        CGContextAddLineToPoint(ctx, points[i].x, points[i].y);
+    }
+    CGContextClosePath(ctx);
+    CGContextSetFillColorWithColor(ctx, fill.CGColor);
+    CGContextFillPath(ctx);
+}
+
+// Draws one ear: a rotated capsule, yellow with a black tip.
+static void CPDrawEar(CGContextRef ctx, CGPoint base, CGFloat length,
+                      CGFloat width, CGFloat angle) {
+    CGContextSaveGState(ctx);
+    CGContextTranslateCTM(ctx, base.x, base.y);
+    CGContextRotateCTM(ctx, angle);
+    CGRect ear = CGRectMake(-width / 2.0, -length, width, length);
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:ear
+                                                    cornerRadius:width / 2.0];
+    [CPColor(1.0, 0.84, 0.10, 1.0) setFill];
+    [path fill];
+    CGContextAddPath(ctx, path.CGPath);
+    CGContextClip(ctx);
+    CGContextSetFillColorWithColor(ctx, CPColor(0.10, 0.08, 0.08, 1.0).CGColor);
+    CGContextFillRect(ctx, CGRectMake(-width / 2.0, -length, width, length * 0.38));
+    CGContextRestoreGState(ctx);
+}
+
+@interface CPPetView : UIView
+@property (nonatomic, strong) UIImage *customImage;
+@property (nonatomic, assign) BOOL happy;
+@end
+
+@implementation CPPetView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.userInteractionEnabled = NO;
+        self.contentMode = UIViewContentModeRedraw;
+    }
+    return self;
+}
+
+- (void)setCustomImage:(UIImage *)customImage {
+    if (_customImage == customImage) return;
+    _customImage = customImage;
+    [self setNeedsDisplay];
+}
+
+- (void)setHappy:(BOOL)happy {
+    if (_happy == happy) return;
+    _happy = happy;
+    [self setNeedsDisplay];
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    if (!ctx) return;
+    CGFloat w = CGRectGetWidth(rect);
+    CGFloat h = CGRectGetHeight(rect);
+    if (w <= 0 || h <= 0) return;
+
+    if (self.customImage) {
+        CGSize imageSize = self.customImage.size;
+        if (imageSize.width > 0 && imageSize.height > 0) {
+            CGFloat scale = MIN(w / imageSize.width, h / imageSize.height);
+            CGSize drawSize = CGSizeMake(imageSize.width * scale,
+                                         imageSize.height * scale);
+            CGRect drawRect = CGRectMake((w - drawSize.width) / 2.0,
+                                         h - drawSize.height,
+                                         drawSize.width, drawSize.height);
+            [self.customImage drawInRect:drawRect];
+            return;
+        }
+    }
+
+    // Work in a 100x100 design space, scaled to fit, anchored to the bottom.
+    CGFloat s = MIN(w, h) / 100.0;
+    CGContextTranslateCTM(ctx, (w - 100.0 * s) / 2.0, h - 100.0 * s);
+    CGContextScaleCTM(ctx, s, s);
+
+    UIColor *yellow = CPColor(1.0, 0.84, 0.10, 1.0);
+    UIColor *yellowDark = CPColor(0.93, 0.68, 0.05, 1.0);
+    UIColor *brown = CPColor(0.45, 0.26, 0.05, 1.0);
+    UIColor *black = CPColor(0.10, 0.08, 0.08, 1.0);
+    UIColor *red = CPColor(0.92, 0.16, 0.14, 1.0);
+
+    // Soft ground shadow.
+    CPFillEllipse(ctx, CGRectMake(22, 90, 56, 8), CPColor(0, 0, 0, 0.16));
+
+    // Lightning tail, peeking out on the right.
+    const CGPoint tail[] = {{66, 78}, {88, 62}, {79, 60}, {95, 40},
+                            {72, 56}, {80, 58}, {60, 70}};
+    CPFillPolygon(ctx, tail, 7, yellowDark);
+    const CGPoint tailBase[] = {{66, 78}, {76, 70}, {60, 70}};
+    CPFillPolygon(ctx, tailBase, 3, brown);
+
+    // Ears (behind the head).
+    CPDrawEar(ctx, CGPointMake(34, 34), 34, 11, -0.62);
+    CPDrawEar(ctx, CGPointMake(66, 34), 34, 11, 0.62);
+
+    // Feet.
+    CPFillEllipse(ctx, CGRectMake(28, 86, 20, 9), yellowDark);
+    CPFillEllipse(ctx, CGRectMake(52, 86, 20, 9), yellowDark);
+
+    // Body + head (one chubby blob, head wider).
+    CPFillEllipse(ctx, CGRectMake(28, 58, 44, 34), yellow);
+    CPFillEllipse(ctx, CGRectMake(20, 22, 60, 52), yellow);
+    // Belly highlight.
+    CPFillEllipse(ctx, CGRectMake(38, 64, 24, 22), CPColor(1.0, 0.93, 0.55, 0.85));
+    // Head highlight.
+    CPFillEllipse(ctx, CGRectMake(30, 27, 20, 12), CPColor(1.0, 1.0, 1.0, 0.35));
+
+    // Arms.
+    CGContextSaveGState(ctx);
+    CGContextTranslateCTM(ctx, 27, 66);
+    CGContextRotateCTM(ctx, 0.7);
+    CPFillEllipse(ctx, CGRectMake(-4, -11, 8, 22), yellowDark);
+    CGContextRestoreGState(ctx);
+    CGContextSaveGState(ctx);
+    CGContextTranslateCTM(ctx, 73, 66);
+    CGContextRotateCTM(ctx, -0.7);
+    CPFillEllipse(ctx, CGRectMake(-4, -11, 8, 22), yellowDark);
+    CGContextRestoreGState(ctx);
+
+    // Red cheeks (bigger when full/happy).
+    CGFloat cheek = self.happy ? 9.0 : 7.5;
+    CPFillEllipse(ctx, CGRectMake(23, 52, cheek * 2, cheek * 2), red);
+    CPFillEllipse(ctx, CGRectMake(77 - cheek * 2, 52, cheek * 2, cheek * 2), red);
+
+    // Eyes.
+    if (self.happy) {
+        // ^ ^ happy arcs.
+        CGContextSetStrokeColorWithColor(ctx, black.CGColor);
+        CGContextSetLineWidth(ctx, 2.6);
+        CGContextSetLineCap(ctx, kCGLineCapRound);
+        CGContextBeginPath(ctx);
+        CGContextAddArc(ctx, 38, 47, 4.5, M_PI * 1.08, M_PI * 1.92, NO);
+        CGContextStrokePath(ctx);
+        CGContextBeginPath(ctx);
+        CGContextAddArc(ctx, 62, 47, 4.5, M_PI * 1.08, M_PI * 1.92, NO);
+        CGContextStrokePath(ctx);
+    } else {
+        CPFillEllipse(ctx, CGRectMake(34.5, 42, 7, 9), black);
+        CPFillEllipse(ctx, CGRectMake(58.5, 42, 7, 9), black);
+        CPFillEllipse(ctx, CGRectMake(36, 43.5, 2.6, 3.2),
+                      CPColor(1, 1, 1, 0.95));
+        CPFillEllipse(ctx, CGRectMake(60, 43.5, 2.6, 3.2),
+                      CPColor(1, 1, 1, 0.95));
+    }
+
+    // Nose + mouth.
+    CPFillEllipse(ctx, CGRectMake(48.6, 52, 2.8, 1.8), black);
+    CGContextSetStrokeColorWithColor(ctx, black.CGColor);
+    CGContextSetLineWidth(ctx, 1.8);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    if (self.happy) {
+        // Open smile.
+        CGContextBeginPath(ctx);
+        CGContextMoveToPoint(ctx, 43, 57);
+        CGContextAddQuadCurveToPoint(ctx, 50, 66, 57, 57);
+        CGContextClosePath(ctx);
+        CGContextSetFillColorWithColor(ctx, CPColor(0.55, 0.16, 0.12, 1.0).CGColor);
+        CGContextFillPath(ctx);
+        CPFillEllipse(ctx, CGRectMake(46, 60.5, 8, 3.6),
+                      CPColor(0.95, 0.45, 0.45, 1.0));
+    } else {
+        CGContextBeginPath(ctx);
+        CGContextMoveToPoint(ctx, 50, 55.5);
+        CGContextAddQuadCurveToPoint(ctx, 46, 59, 43, 57.5);
+        CGContextMoveToPoint(ctx, 50, 55.5);
+        CGContextAddQuadCurveToPoint(ctx, 54, 59, 57, 57.5);
+        CGContextStrokePath(ctx);
+    }
+}
+
+@end
+
+#pragma mark - Bubble label
+
+@interface CPBubbleLabel : UILabel
+@end
+
+@implementation CPBubbleLabel
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = CPColor(0.08, 0.08, 0.12, 0.82);
+        self.textColor = [UIColor whiteColor];
+        self.font = [UIFont boldSystemFontOfSize:15.0];
+        self.textAlignment = NSTextAlignmentCenter;
+        self.userInteractionEnabled = NO;
+        self.layer.cornerRadius = 14.0;
+        self.layer.masksToBounds = YES;
+        self.layer.borderWidth = 1.0;
+        self.layer.borderColor = CPColor(1, 1, 1, 0.25).CGColor;
+    }
+    return self;
+}
+
+- (CGSize)intrinsicContentSize {
+    CGSize size = [super intrinsicContentSize];
+    return CGSizeMake(size.width + 22.0, size.height + 10.0);
+}
+
+- (void)drawTextInRect:(CGRect)rect {
+    [super drawTextInRect:CGRectInset(rect, 11.0, 5.0)];
+}
+
+@end
+
+#pragma mark - Passthrough window
+
+@interface CPPassthroughWindow : UIWindow
+@end
+
+@implementation CPPassthroughWindow
+
+// Touches pass everywhere: the pet is decoration, never interactive.
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    return nil;
+}
+
+@end
+
+#pragma mark - Manager
+
+typedef NS_ENUM(NSInteger, CPVisibility) {
+    CPVisibilityHidden = 0,
+    CPVisibilityEntering,
+    CPVisibilityShown,
+    CPVisibilityLeaving,
+};
+
+@interface CPManager : NSObject
+@property (nonatomic, strong) CPPassthroughWindow *window;
+@property (nonatomic, strong) UIView *container;
+@property (nonatomic, strong) CPPetView *petView;
+@property (nonatomic, strong) CPBubbleLabel *bubble;
+@property (nonatomic, strong) NSTimer *bubbleTimer;
+@property (nonatomic, assign) CPVisibility visibility;
+@property (nonatomic, assign) BOOL emojiFlashing;
+@property (nonatomic, assign) BOOL flashUsesBolt;
+@property (nonatomic, assign) CGRect lastBounds;
++ (instancetype)sharedManager;
+- (void)start;
+- (void)preferencesChanged;
+- (void)evaluateBatteryAnimated:(BOOL)animated;
+- (void)lockScreenAppeared;
+@end
+
+@implementation CPManager
+
++ (instancetype)sharedManager {
+    static CPManager *manager;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        manager = [[CPManager alloc] init];
+    });
+    return manager;
+}
+
+- (void)start {
+    CPReloadPreferences();
+    [UIDevice currentDevice].batteryMonitoringEnabled = YES;
+
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self
+               selector:@selector(batteryStateChanged:)
+                   name:UIDeviceBatteryStateDidChangeNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(batteryLevelChanged:)
+                   name:UIDeviceBatteryLevelDidChangeNotification
+                 object:nil];
+
+    // Battery state can read Unknown/-1 for a moment after SpringBoard
+    // starts (or right after enabling monitoring), so re-check a few times.
+    for (NSNumber *delay in @[@0.5, @2.0, @5.0]) {
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                     (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            [self evaluateBatteryAnimated:YES];
+        });
+    }
+    [self evaluateBatteryAnimated:YES];
+}
+
+- (void)preferencesChanged {
+    CPReloadPreferences();
+    self.petView.customImage = gCPCustomImage;
+    if (self.visibility == CPVisibilityShown ||
+        self.visibility == CPVisibilityEntering) {
+        [self layoutContainerKeepingBottomAnchor];
+    }
+    [self evaluateBatteryAnimated:YES];
+}
+
+#pragma mark Battery
+
+- (BOOL)isChargingOrFull {
+    UIDeviceBatteryState state = [UIDevice currentDevice].batteryState;
+    return state == UIDeviceBatteryStateCharging ||
+           state == UIDeviceBatteryStateFull;
+}
+
+- (BOOL)isFull {
+    UIDevice *device = [UIDevice currentDevice];
+    if (device.batteryState == UIDeviceBatteryStateFull) return YES;
+    return device.batteryState == UIDeviceBatteryStateCharging &&
+           device.batteryLevel >= 0.999f;
+}
+
+- (void)batteryStateChanged:(NSNotification *)note {
+    [self evaluateBatteryAnimated:YES];
+}
+
+- (void)batteryLevelChanged:(NSNotification *)note {
+    if (self.visibility == CPVisibilityShown ||
+        self.visibility == CPVisibilityEntering) {
+        [self refreshBubble];
+    } else {
+        [self evaluateBatteryAnimated:YES];
+    }
+}
+
+- (void)evaluateBatteryAnimated:(BOOL)animated {
+    @try {
+        if (!gCPEnabled) {
+            [self hideAnimated:animated];
+            return;
+        }
+        UIDeviceBatteryState state = [UIDevice currentDevice].batteryState;
+        if (state == UIDeviceBatteryStateCharging ||
+            state == UIDeviceBatteryStateFull) {
+            [self showAnimated:animated];
+            [self refreshBubble];
+        } else if (state == UIDeviceBatteryStateUnplugged) {
+            [self hideAnimated:animated];
+        }
+        // Unknown: leave things as they are; a later notification or the
+        // startup re-checks will settle it.
+    } @catch (__unused NSException *exception) {
+        // Never take SpringBoard down over a battery read.
+    }
+}
+
+- (void)lockScreenAppeared {
+    // Cover sheet came up: if we should be visible, make sure the window
+    // is actually on screen (it can get buried across lock/unlock cycles).
+    if (!gCPEnabled || ![self isChargingOrFull]) return;
+    if (self.visibility == CPVisibilityHidden ||
+        self.visibility == CPVisibilityLeaving) {
+        [self showAnimated:YES];
+    } else if (self.window) {
+        self.window.hidden = NO;
+        [self layoutContainerKeepingBottomAnchor];
+    }
+    [self refreshBubble];
+}
+
+#pragma mark Window / layout
+
+- (CPPassthroughWindow *)ensureWindow {
+    if (self.window) return self.window;
+
+    CGRect bounds = [UIScreen mainScreen].bounds;
+    CPPassthroughWindow *window = nil;
+    if (@available(iOS 13.0, *)) {
+        UIWindowScene *scene = nil;
+        for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+            if ([candidate isKindOfClass:[UIWindowScene class]]) {
+                scene = (UIWindowScene *)candidate;
+                break;
+            }
+        }
+        if (scene) {
+            window = [[CPPassthroughWindow alloc] initWithWindowScene:scene];
+            window.frame = bounds;
+        }
+    }
+    if (!window) {
+        window = [[CPPassthroughWindow alloc] initWithFrame:bounds];
+    }
+
+    UIViewController *rootViewController = [[UIViewController alloc] init];
+    rootViewController.view.backgroundColor = [UIColor clearColor];
+    rootViewController.view.userInteractionEnabled = NO;
+    window.rootViewController = rootViewController;
+    window.backgroundColor = [UIColor clearColor];
+    window.userInteractionEnabled = NO;
+    // Above the cover sheet / lock screen so the pet shows while locked,
+    // but the window is fully passthrough so nothing is ever blocked.
+    window.windowLevel = UIWindowLevelAlert + 100.0;
+    window.hidden = YES;
+
+    self.container = [[UIView alloc] initWithFrame:CGRectZero];
+    self.container.backgroundColor = [UIColor clearColor];
+    self.container.userInteractionEnabled = NO;
+    self.petView = [[CPPetView alloc] initWithFrame:CGRectZero];
+    self.petView.customImage = gCPCustomImage;
+    self.bubble = [[CPBubbleLabel alloc] initWithFrame:CGRectZero];
+    [self.container addSubview:self.petView];
+    [self.container addSubview:self.bubble];
+    [rootViewController.view addSubview:self.container];
+
+    self.window = window;
+    self.lastBounds = bounds;
+    return window;
+}
+
+- (CGFloat)petSide {
+    return 96.0 * gCPSizeMultiplier;
+}
+
+// Sizes the container (bubble on top, pet below) and places its center at
+// the resting spot: bottom-center, above the home indicator.
+- (void)layoutContainerKeepingBottomAnchor {
+    CPPassthroughWindow *window = [self ensureWindow];
+    CGRect bounds = window.bounds;
+    if (CGRectIsEmpty(bounds)) bounds = [UIScreen mainScreen].bounds;
+    self.lastBounds = bounds;
+
+    CGFloat petSide = [self petSide];
+    CGSize bubbleSize = self.bubble.hidden
+        ? CGSizeZero
+        : [self.bubble intrinsicContentSize];
+    CGFloat bubbleGap = self.bubble.hidden ? 0 : 6.0;
+    CGFloat containerWidth = MAX(petSide, bubbleSize.width);
+    CGFloat containerHeight = bubbleSize.height + bubbleGap + petSide;
+
+    self.bubble.frame = CGRectMake((containerWidth - bubbleSize.width) / 2.0,
+                                   0, bubbleSize.width, bubbleSize.height);
+    self.petView.frame = CGRectMake((containerWidth - petSide) / 2.0,
+                                    bubbleSize.height + bubbleGap,
+                                    petSide, petSide);
+    self.container.bounds = CGRectMake(0, 0, containerWidth, containerHeight);
+
+    CGFloat safeBottom = 0;
+    if (@available(iOS 11.0, *)) {
+        safeBottom = window.safeAreaInsets.bottom;
+    }
+    CGFloat restingCenterY = CGRectGetHeight(bounds) - safeBottom - 14.0
+                             - containerHeight / 2.0;
+    self.container.center = CGPointMake(CGRectGetWidth(bounds) / 2.0,
+                                        restingCenterY);
+}
+
+#pragma mark Show / hide
+
+- (void)startBobbing {
+    [self.petView.layer removeAnimationForKey:@"cp.bob"];
+    CABasicAnimation *bob = [CABasicAnimation animationWithKeyPath:@"transform.translation.y"];
+    bob.fromValue = @(-4.0);
+    bob.toValue = @(4.0);
+    bob.duration = 1.1;
+    bob.autoreverses = YES;
+    bob.repeatCount = HUGE_VALF;
+    bob.timingFunction = [CAMediaTimingFunction
+        functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    [self.petView.layer addAnimation:bob forKey:@"cp.bob"];
+
+    [self.petView.layer removeAnimationForKey:@"cp.sway"];
+    CABasicAnimation *sway = [CABasicAnimation animationWithKeyPath:@"transform.rotation.z"];
+    sway.fromValue = @(-0.045);
+    sway.toValue = @(0.045);
+    sway.duration = 1.6;
+    sway.autoreverses = YES;
+    sway.repeatCount = HUGE_VALF;
+    sway.timingFunction = [CAMediaTimingFunction
+        functionWithName:kCAMediaTimingFunctionEaseInEaseOut];
+    [self.petView.layer addAnimation:sway forKey:@"cp.sway"];
+}
+
+- (void)stopBobbing {
+    [self.petView.layer removeAnimationForKey:@"cp.bob"];
+    [self.petView.layer removeAnimationForKey:@"cp.sway"];
+}
+
+- (void)showAnimated:(BOOL)animated {
+    if (self.visibility == CPVisibilityShown ||
+        self.visibility == CPVisibilityEntering) {
+        return;
+    }
+    CPPassthroughWindow *window = [self ensureWindow];
+    self.petView.customImage = gCPCustomImage;
+    [self refreshBubbleTextOnly];
+    [self layoutContainerKeepingBottomAnchor];
+
+    CGPoint restingCenter = self.container.center;
+    CGFloat belowY = CGRectGetHeight(window.bounds)
+                     + CGRectGetHeight(self.container.bounds) / 2.0 + 8.0;
+    self.container.transform = CGAffineTransformIdentity;
+    self.container.alpha = 1.0;
+    window.hidden = NO;
+    [self startBobbing];
+    [self startBubbleTimer];
+
+    if (!animated) {
+        self.container.center = restingCenter;
+        self.visibility = CPVisibilityShown;
+        return;
+    }
+
+    self.visibility = CPVisibilityEntering;
+    self.container.center = CGPointMake(restingCenter.x, belowY);
+    [UIView animateWithDuration:0.75
+                          delay:0
+         usingSpringWithDamping:0.72
+          initialSpringVelocity:0.6
+                        options:UIViewAnimationOptionCurveEaseOut |
+                                UIViewAnimationOptionBeginFromCurrentState
+                     animations:^{
+        self.container.center = restingCenter;
+    } completion:^(BOOL finished) {
+        if (self.visibility == CPVisibilityEntering) {
+            self.visibility = CPVisibilityShown;
+        }
+    }];
+}
+
+- (void)hideAnimated:(BOOL)animated {
+    if (self.visibility == CPVisibilityHidden ||
+        self.visibility == CPVisibilityLeaving) {
+        return;
+    }
+    [self stopBubbleTimer];
+    self.emojiFlashing = NO;
+
+    if (!animated || !self.window) {
+        self.visibility = CPVisibilityHidden;
+        [self stopBobbing];
+        self.window.hidden = YES;
+        return;
+    }
+
+    self.visibility = CPVisibilityLeaving;
+    CGFloat belowY = CGRectGetHeight(self.window.bounds)
+                     + CGRectGetHeight(self.container.bounds) / 2.0 + 8.0;
+    // Swim away: sink below the bottom edge with a little wiggle.
+    [UIView animateKeyframesWithDuration:0.65
+                                   delay:0
+                                 options:UIViewKeyframeAnimationOptionCalculationModeLinear
+                              animations:^{
+        [UIView addKeyframeWithRelativeStartTime:0
+                                relativeDuration:1.0
+                                      animations:^{
+            self.container.center = CGPointMake(self.container.center.x, belowY);
+        }];
+        [UIView addKeyframeWithRelativeStartTime:0
+                                relativeDuration:0.33
+                                      animations:^{
+            self.container.transform = CGAffineTransformMakeRotation(-0.14);
+        }];
+        [UIView addKeyframeWithRelativeStartTime:0.33
+                                relativeDuration:0.34
+                                      animations:^{
+            self.container.transform = CGAffineTransformMakeRotation(0.14);
+        }];
+        [UIView addKeyframeWithRelativeStartTime:0.67
+                                relativeDuration:0.33
+                                      animations:^{
+            self.container.transform = CGAffineTransformIdentity;
+        }];
+    } completion:^(BOOL finished) {
+        if (self.visibility == CPVisibilityLeaving) {
+            self.visibility = CPVisibilityHidden;
+            [self stopBobbing];
+            self.window.hidden = YES;
+            self.container.transform = CGAffineTransformIdentity;
+        }
+    }];
+}
+
+#pragma mark Bubble
+
+- (void)refreshBubble {
+    [self refreshBubbleTextOnly];
+    if (self.visibility == CPVisibilityShown ||
+        self.visibility == CPVisibilityEntering) {
+        [self layoutContainerKeepingBottomAnchor];
+    }
+}
+
+- (void)refreshBubbleTextOnly {
+    BOOL full = [self isFull];
+    self.petView.happy = full;
+
+    if (self.emojiFlashing) return; // flash timer restores the text
+
+    if (full) {
+        self.bubble.text = @"充满啦 🎉";
+        self.bubble.hidden = NO;
+    } else if (gCPShowPercent) {
+        float level = [UIDevice currentDevice].batteryLevel;
+        if (level >= 0) {
+            self.bubble.text = [NSString stringWithFormat:@"⚡ %d%%",
+                                (int)lroundf(level * 100.0f)];
+        } else {
+            self.bubble.text = @"⚡ …";
+        }
+        self.bubble.hidden = NO;
+    } else {
+        self.bubble.hidden = YES;
+    }
+}
+
+- (void)startBubbleTimer {
+    if (self.bubbleTimer) return;
+    self.bubbleTimer = [NSTimer scheduledTimerWithTimeInterval:6.0
+                                                          target:self
+                                                        selector:@selector(bubbleTimerFired:)
+                                                        userInfo:nil
+                                                         repeats:YES];
+}
+
+- (void)stopBubbleTimer {
+    [self.bubbleTimer invalidate];
+    self.bubbleTimer = nil;
+}
+
+- (void)bubbleTimerFired:(NSTimer *)timer {
+    // Cheap orientation/resize check while visible.
+    if (self.window && !CGRectEqualToRect(self.window.bounds, self.lastBounds)) {
+        [self layoutContainerKeepingBottomAnchor];
+    }
+    CPLoadCustomImageIfNeeded(NO);
+    if (self.petView.customImage != gCPCustomImage) {
+        self.petView.customImage = gCPCustomImage;
+    }
+
+    if (self.visibility != CPVisibilityShown || self.emojiFlashing) return;
+    if ([self isFull]) return; // keep "充满啦" steady
+
+    self.flashUsesBolt = !self.flashUsesBolt;
+    self.emojiFlashing = YES;
+    self.bubble.text = self.flashUsesBolt ? @"⚡⚡" : @"💧";
+    self.bubble.hidden = NO;
+    [self layoutContainerKeepingBottomAnchor];
+
+    // Little bubble pop.
+    self.bubble.transform = CGAffineTransformMakeScale(0.7, 0.7);
+    [UIView animateWithDuration:0.35
+                          delay:0
+         usingSpringWithDamping:0.55
+          initialSpringVelocity:0.8
+                        options:UIViewAnimationOptionCurveEaseOut
+                     animations:^{
+        self.bubble.transform = CGAffineTransformIdentity;
+    } completion:nil];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                 (int64_t)(1.8 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        self.emojiFlashing = NO;
+        [self refreshBubble];
+    });
+}
+
+@end
+
+#pragma mark - Preferences notification
+
+static void CPPreferencesChanged(CFNotificationCenterRef center,
+                                 void *observer,
+                                 CFStringRef name,
+                                 const void *object,
+                                 CFDictionaryRef userInfo) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[CPManager sharedManager] preferencesChanged];
+    });
+}
+
+#pragma mark - Optional guarded lock-screen hook
+
+// Re-assert visibility when the cover sheet (lock screen) appears, so the
+// pet is there on wake while charging. Fully guarded: if the private class
+// or method is absent on this iOS build, nothing installs and the battery
+// notifications alone drive show/hide.
+typedef void (*CPViewWillAppearIMP)(id, SEL, BOOL);
+static CPViewWillAppearIMP gCPOriginalCoverSheetWillAppear = NULL;
+static BOOL gCPCoverSheetHookInstalled = NO;
+
+static void CPCoverSheetViewWillAppear(id self, SEL _cmd, BOOL animated) {
+    if (gCPOriginalCoverSheetWillAppear) {
+        gCPOriginalCoverSheetWillAppear(self, _cmd, animated);
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[CPManager sharedManager] lockScreenAppeared];
+    });
+}
+
+static void CPInstallCoverSheetHook(void) {
+    if (gCPCoverSheetHookInstalled) return;
+    @try {
+        Class cls = NSClassFromString(@"CSCoverSheetViewController");
+        if (!cls) cls = NSClassFromString(@"SBLockScreenViewController");
+        if (!cls) return;
+        SEL selector = @selector(viewWillAppear:);
+        if (![cls instancesRespondToSelector:selector]) return;
+        Method method = class_getInstanceMethod(cls, selector);
+        if (!method) return;
+
+        gCPOriginalCoverSheetWillAppear =
+            (CPViewWillAppearIMP)method_getImplementation(method);
+        const char *types = method_getTypeEncoding(method);
+        // If inherited, add an override on this class only — never touch
+        // UIViewController's own implementation.
+        if (!class_addMethod(cls, selector,
+                             (IMP)CPCoverSheetViewWillAppear, types)) {
+            method_setImplementation(method, (IMP)CPCoverSheetViewWillAppear);
+        }
+        gCPCoverSheetHookInstalled = YES;
+    } @catch (__unused NSException *exception) {
+        gCPOriginalCoverSheetWillAppear = NULL;
+    }
+}
+
+static void CPBoot(void) {
+    @autoreleasepool {
+
+        CPReloadPreferences();
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                        NULL,
+                                        CPPreferencesChanged,
+                                        (__bridge CFStringRef)kCPPreferencesNotification,
+                                        NULL,
+                                        CFNotificationSuspensionBehaviorDeliverImmediately);
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            CPInstallCoverSheetHook();
+            [[CPManager sharedManager] start];
+
+            // Private classes can appear a little after SpringBoard starts.
+            for (NSNumber *delay in @[@0.5, @1.5, @3.0, @6.0]) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                             (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    CPInstallCoverSheetHook();
+                });
+            }
+        });
+    }
+
+}
+
+
+#pragma mark - IslandGlow 模块（并入灵动岛宠物）
+
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <AVFoundation/AVFoundation.h>
+#import <objc/runtime.h>
+#import <ImageIO/ImageIO.h>
+#import <math.h>
+
+// IslandGlow — 灵动岛音乐律动边框
+// SpringBoard only. Tracks the real Dynamic Island (System Aperture)
+// container like IslandPika; when other audio is playing it draws an
+// animated gradient glow and/or simulated equalizer bars around the
+// island's rounded-rect border. No island found -> hidden (no simulated
+// island). Bars are a simulated rhythm (smoothed pseudo-random heights),
+// NOT a real audio FFT — SpringBoard has no access to other apps' PCM.
+
+static NSString * const kIGPreferencesPath =
+    @"/var/mobile/Library/Preferences/com.jiboteng.islandpika.plist";
+static NSString * const kIGPreferencesNotification =
+    @"com.jiboteng.islandpika/preferences.changed";
+
+static NSString * const kIGPreferencesDomain = @"com.jiboteng.islandpika";
+
+// 设置 App 写的是 cfprefsd 里的域，plist 文件不一定马上落盘；两边合并读，
+// 以 cfprefsd 为准，文件当兜底。这样改完设置立刻生效，不会读不到值。
+static NSDictionary *IGMergedPreferences(void) {
+    NSMutableDictionary *merged = [NSMutableDictionary dictionary];
+    NSDictionary *filePrefs = [NSDictionary dictionaryWithContentsOfFile:kIGPreferencesPath];
+    if ([filePrefs isKindOfClass:[NSDictionary class]]) {
+        [merged addEntriesFromDictionary:filePrefs];
+    }
+    CFPropertyListRef copied = CFPreferencesCopyMultiple(
+        NULL,
+        (__bridge CFStringRef)kIGPreferencesDomain,
+        kCFPreferencesCurrentUser,
+        kCFPreferencesAnyHost);
+    if (copied) {
+        NSDictionary *live = (__bridge_transfer NSDictionary *)copied;
+        if ([live isKindOfClass:[NSDictionary class]]) {
+            [merged addEntriesFromDictionary:live];
+        }
+    }
+    return merged;
+}
+
+
+// Style: 0 = 流光 glow, 1 = 波形 bars, 2 = 流光 + 波形, -1 = 全关
+static BOOL gIGEnabled = NO;
+static BOOL gIGGlowEnabled = YES;
+static BOOL gIGBarsEnabled = YES;
+static NSInteger gIGStyle = 2;
+static CGFloat gIGGlowWidth = 3.0;     // pt, 1.0–8.0
+static CGFloat gIGGlowIntensity = 1.0; // 0.2–1.5
+static CGFloat gIGSpeed = 1.0;         // multiplier, 0.3–3.0
+
+static void IGReloadPreferences(void) {
+    NSDictionary *prefs =
+        IGMergedPreferences();
+    if (![prefs isKindOfClass:[NSDictionary class]]) {
+        gIGEnabled = NO;
+        gIGStyle = 2;
+        gIGGlowWidth = 3.0;
+        gIGGlowIntensity = 1.0;
+        gIGSpeed = 1.0;
+        return;
+    }
+    NSNumber *enabled = prefs[@"islandGlow"];
+    NSNumber *glowOn = prefs[@"glowFlow"];
+    NSNumber *barsOn = prefs[@"glowBars"];
+    NSNumber *width = prefs[@"glowWidth"];
+    NSNumber *intensity = prefs[@"glowIntensity"];
+    NSNumber *speed = prefs[@"glowSpeed"];
+    gIGEnabled = enabled ? enabled.boolValue : NO;
+    gIGGlowEnabled = glowOn ? glowOn.boolValue : YES;
+    gIGBarsEnabled = barsOn ? barsOn.boolValue : YES;
+    if (gIGGlowEnabled && gIGBarsEnabled) gIGStyle = 2;
+    else if (gIGGlowEnabled) gIGStyle = 0;
+    else if (gIGBarsEnabled) gIGStyle = 1;
+    else gIGStyle = -1;
+    gIGGlowWidth = width ? MIN(MAX(width.doubleValue, 1.0), 8.0) : 3.0;
+    gIGGlowIntensity =
+        intensity ? MIN(MAX(intensity.doubleValue, 0.2), 1.5) : 1.0;
+    gIGSpeed = speed ? MIN(MAX(speed.doubleValue, 0.3), 3.0) : 1.0;
+}
+
+#pragma mark - Glow / bars overlay view
+
+// Padding around the island inside the overlay so glow and outward bars
+// have room. The top side will partly run off the physical screen edge
+// (the island sits ~11pt from the top); bars are therefore only placed
+// along the bottom and the two sides.
+static const CGFloat kIGOverlayPadding = 30.0;
+static const NSUInteger kIGMaxBars = 96;
+
+typedef struct {
+    CGPoint base;    // point on the island border (overlay coordinates)
+    CGPoint dir;     // outward unit direction
+    CGFloat phase;   // per-bar pseudo-random phase
+    CGFloat freq;    // per-bar bounce frequency factor
+    CGFloat maxLen;  // max bar length
+    CGFloat current; // smoothed current length
+} IGBar;
+
+@interface IGGlowView : UIView {
+    IGBar _bars[kIGMaxBars];
+    NSUInteger _barCount;
+}
+@property (nonatomic, strong) CAShapeLayer *haloLayer;
+@property (nonatomic, strong) CAGradientLayer *gradientLayer;
+@property (nonatomic, strong) CAShapeLayer *maskLayer;
+@property (nonatomic, strong) CAShapeLayer *dashLayer;
+@property (nonatomic, strong) CALayer *barsLayer;
+@property (nonatomic, strong) NSMutableArray<CALayer *> *barLayers;
+@property (nonatomic, assign) CGSize islandSize;
+@property (nonatomic, assign) CGFloat islandCornerRadius;
+@property (nonatomic, assign) CGFloat huePhase;   // 0..1, advances with time
+@property (nonatomic, assign) CGFloat dashPhase;
+@property (nonatomic, assign) NSTimeInterval elapsed;
+- (void)layoutForIslandSize:(CGSize)size cornerRadius:(CGFloat)radius;
+- (void)applyPreferences;
+- (void)advanceWithDelta:(CFTimeInterval)dt;
+@end
+
+@implementation IGGlowView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.userInteractionEnabled = NO; // touches pass through
+        self.alpha = 0.0;
+        self.hidden = YES;
+        self.layer.zPosition = 9999.0;
+
+        _haloLayer = [CAShapeLayer layer];
+        _haloLayer.fillColor = [UIColor clearColor].CGColor;
+        _haloLayer.lineCap = kCALineCapRound;
+        _haloLayer.shadowOffset = CGSizeZero;
+        [self.layer addSublayer:_haloLayer];
+
+        _gradientLayer = [CAGradientLayer layer];
+        if (@available(iOS 12.0, *)) {
+            _gradientLayer.type = kCAGradientLayerConic;
+        }
+        _gradientLayer.startPoint = CGPointMake(0.5, 0.5);
+        _gradientLayer.endPoint = CGPointMake(0.5, 0.0);
+        _maskLayer = [CAShapeLayer layer];
+        _maskLayer.fillColor = [UIColor clearColor].CGColor;
+        _maskLayer.strokeColor = [UIColor whiteColor].CGColor;
+        _maskLayer.lineCap = kCALineCapRound;
+        _gradientLayer.mask = _maskLayer;
+        [self.layer addSublayer:_gradientLayer];
+
+        _dashLayer = [CAShapeLayer layer];
+        _dashLayer.fillColor = [UIColor clearColor].CGColor;
+        _dashLayer.lineCap = kCALineCapRound;
+        _dashLayer.lineDashPattern = @[@18, @14];
+        [self.layer addSublayer:_dashLayer];
+
+        _barsLayer = [CALayer layer];
+        [self.layer addSublayer:_barsLayer];
+        _barLayers = [NSMutableArray array];
+        _islandSize = CGSizeZero;
+    }
+    return self;
+}
+
+// The overlay itself never intercepts touches, even if a future change
+// flips userInteractionEnabled back on.
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    return NO;
+}
+
+- (CGRect)islandRectInOverlay {
+    return CGRectMake(kIGOverlayPadding, kIGOverlayPadding,
+                      self.islandSize.width, self.islandSize.height);
+}
+
+- (void)rebuildBars {
+    for (CALayer *layer in self.barLayers) [layer removeFromSuperlayer];
+    [self.barLayers removeAllObjects];
+    _barCount = 0;
+
+    CGRect r = [self islandRectInOverlay];
+    CGFloat w = CGRectGetWidth(r), h = CGRectGetHeight(r);
+    if (w < 40.0 || h < 20.0) return;
+
+    // Spacing adapts so an expanded (music) island stays under the cap.
+    CGFloat perimeterish = w + 2.0 * h;
+    CGFloat step = MAX(10.0, perimeterish / 52.0);
+    CGFloat inset = MIN(self.islandCornerRadius * 0.55, 22.0);
+
+    // Bottom edge: vertical bars hanging below the island.
+    for (CGFloat x = CGRectGetMinX(r) + inset;
+         x <= CGRectGetMaxX(r) - inset && _barCount < kIGMaxBars;
+         x += step) {
+        IGBar *b = &_bars[_barCount];
+        b->base = CGPointMake(x, CGRectGetMaxY(r));
+        b->dir = CGPointMake(0, 1);
+        b->maxLen = 16.0;
+        _barCount++;
+    }
+    // Left and right edges: horizontal bars pointing outward.
+    for (CGFloat y = CGRectGetMinY(r) + 9.0;
+         y <= CGRectGetMaxY(r) - 7.0 && _barCount + 1 < kIGMaxBars;
+         y += step) {
+        IGBar *l = &_bars[_barCount];
+        l->base = CGPointMake(CGRectGetMinX(r), y);
+        l->dir = CGPointMake(-1, 0);
+        l->maxLen = 13.0;
+        _barCount++;
+        IGBar *rt = &_bars[_barCount];
+        rt->base = CGPointMake(CGRectGetMaxX(r), y);
+        rt->dir = CGPointMake(1, 0);
+        rt->maxLen = 13.0;
+        _barCount++;
+    }
+
+    for (NSUInteger i = 0; i < _barCount; i++) {
+        IGBar *b = &_bars[i];
+        // Deterministic pseudo-random phase/frequency per bar.
+        CGFloat s = sin((CGFloat)(i + 1) * 12.9898) * 43758.5453;
+        CGFloat frac = s - floor(s);
+        b->phase = frac * M_PI * 2.0;
+        b->freq = 0.75 + frac * 0.9;
+        b->current = b->maxLen * 0.3;
+
+        CALayer *layer = [CALayer layer];
+        layer.cornerRadius = 1.75;
+        [self.barsLayer addSublayer:layer];
+        [self.barLayers addObject:layer];
+    }
+}
+
+- (void)layoutForIslandSize:(CGSize)size cornerRadius:(CGFloat)radius {
+    self.islandSize = size;
+    self.islandCornerRadius = radius;
+
+    CGRect bounds = self.bounds;
+    CGRect r = [self islandRectInOverlay];
+    CGFloat cr = MIN(MAX(radius, 0.0), MIN(size.width, size.height) / 2.0);
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:r
+                                                    cornerRadius:cr];
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+    self.haloLayer.frame = bounds;
+    self.haloLayer.path = path.CGPath;
+    self.gradientLayer.frame = bounds;
+    self.maskLayer.frame = bounds;
+    self.maskLayer.path = path.CGPath;
+    self.dashLayer.frame = bounds;
+    self.dashLayer.path = path.CGPath;
+    self.barsLayer.frame = bounds;
+    [CATransaction commit];
+
+    [self rebuildBars];
+    [self applyPreferences];
+}
+
+- (void)applyPreferences {
+    BOOL showGlow = (gIGStyle == 0 || gIGStyle == 2);
+    BOOL showBars = (gIGStyle == 1 || gIGStyle == 2);
+    self.haloLayer.hidden = !showGlow;
+    self.gradientLayer.hidden = !showGlow;
+    self.dashLayer.hidden = !showGlow;
+    self.barsLayer.hidden = !showBars;
+
+    self.haloLayer.lineWidth = gIGGlowWidth * 2.4;
+    self.haloLayer.opacity = 0.32 * gIGGlowIntensity;
+    self.haloLayer.shadowRadius = gIGGlowWidth * 2.5;
+    self.haloLayer.shadowOpacity = 0.85 * MIN(gIGGlowIntensity, 1.0);
+    self.maskLayer.lineWidth = gIGGlowWidth;
+    self.gradientLayer.opacity = MIN(0.95 * gIGGlowIntensity, 1.0);
+    self.dashLayer.lineWidth = MAX(gIGGlowWidth * 0.65, 1.0);
+    self.dashLayer.opacity = MIN(0.9 * gIGGlowIntensity, 1.0);
+    self.barsLayer.opacity = MIN(0.95 * gIGGlowIntensity, 1.0);
+}
+
+static UIColor *IGHueColor(CGFloat hue, CGFloat sat, CGFloat bri, CGFloat a) {
+    hue = hue - floor(hue);
+    return [UIColor colorWithHue:hue saturation:sat brightness:bri alpha:a];
+}
+
+- (void)advanceWithDelta:(CFTimeInterval)dt {
+    if (dt <= 0) return;
+    self.elapsed += dt;
+    // Full hue cycle ~12.5s at speed 1.0.
+    self.huePhase += dt * 0.08 * gIGSpeed;
+    self.huePhase -= floor(self.huePhase);
+    self.dashPhase -= dt * 42.0 * gIGSpeed;
+
+    BOOL showGlow = (gIGStyle == 0 || gIGStyle == 2);
+    BOOL showBars = (gIGStyle == 1 || gIGStyle == 2);
+
+    [CATransaction begin];
+    [CATransaction setDisableActions:YES];
+
+    if (showGlow) {
+        NSMutableArray *colors = [NSMutableArray arrayWithCapacity:7];
+        for (NSInteger i = 0; i <= 6; i++) {
+            UIColor *c = IGHueColor(self.huePhase + i / 6.0, 0.85, 1.0, 1.0);
+            [colors addObject:(id)c.CGColor];
+        }
+        self.gradientLayer.colors = colors;
+        UIColor *main = IGHueColor(self.huePhase, 0.85, 1.0, 1.0);
+        self.haloLayer.strokeColor = main.CGColor;
+        self.haloLayer.shadowColor = main.CGColor;
+        self.dashLayer.strokeColor =
+            IGHueColor(self.huePhase + 0.5, 0.25, 1.0, 1.0).CGColor;
+        self.dashLayer.lineDashPhase = self.dashPhase;
+    }
+
+    if (showBars) {
+        CGFloat t = (CGFloat)self.elapsed;
+        CGFloat smooth = MIN(1.0, dt * 9.0 * MAX(gIGSpeed, 0.5));
+        for (NSUInteger i = 0; i < _barCount && i < self.barLayers.count;
+             i++) {
+            IGBar *b = &_bars[i];
+            // Simulated rhythm: two detuned sines per bar. This is not
+            // derived from the actual audio signal (no FFT).
+            CGFloat v = sin(t * 7.0 * gIGSpeed * b->freq + b->phase) * 0.62
+                      + sin(t * 11.3 * gIGSpeed * b->freq
+                            + b->phase * 1.7) * 0.38;
+            CGFloat target = b->maxLen * (0.22 + 0.78 * fabs(v));
+            b->current += (target - b->current) * smooth;
+
+            CGFloat len = MAX(b->current, 2.5);
+            CGFloat thick = 3.5;
+            CGPoint center = CGPointMake(
+                b->base.x + b->dir.x * (len / 2.0 + 2.0),
+                b->base.y + b->dir.y * (len / 2.0 + 2.0));
+            CALayer *layer = self.barLayers[i];
+            layer.frame = (b->dir.y != 0)
+                ? CGRectMake(center.x - thick / 2.0, center.y - len / 2.0,
+                             thick, len)
+                : CGRectMake(center.x - len / 2.0, center.y - thick / 2.0,
+                             len, thick);
+            layer.backgroundColor = IGHueColor(
+                self.huePhase + (CGFloat)i * 0.018, 0.8, 1.0, 1.0).CGColor;
+        }
+    }
+
+    [CATransaction commit];
+}
+
+@end
+
+#pragma mark - Manager
+
+@interface IGManager : NSObject
+@property (nonatomic, strong) NSHashTable<UIView *> *candidates;
+@property (nonatomic, strong) IGGlowView *overlay;
+@property (nonatomic, strong) CADisplayLink *displayLink;
+@property (nonatomic, strong) NSTimer *pollTimer;
+@property (nonatomic, assign) CFTimeInterval lastTimestamp;
+@property (nonatomic, assign) NSTimeInterval lastScanTime;
+@property (nonatomic, assign) BOOL audioPlaying;
+@property (nonatomic, assign) BOOL trackingIsland;
++ (instancetype)sharedManager;
+- (void)start;
+- (void)registerCandidate:(UIView *)view;
+- (void)scanForCandidates;
+- (void)scanView:(UIView *)view depth:(NSUInteger)depth;
+- (void)applyPreferences;
+- (void)pollAudio;
+@end
+
+@implementation IGManager
+
++ (instancetype)sharedManager {
+    static IGManager *manager;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        manager = [[IGManager alloc] init];
+    });
+    return manager;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _candidates = [NSHashTable weakObjectsHashTable];
+        _overlay = [[IGGlowView alloc] initWithFrame:CGRectZero];
+    }
+    return self;
+}
+
+- (void)applyPreferences {
+    [self.overlay applyPreferences];
+}
+
+- (void)start {
+    IGReloadPreferences();
+    [self applyPreferences];
+    [self pollAudio];
+
+    if (!self.displayLink) {
+        self.displayLink = [CADisplayLink displayLinkWithTarget:self
+                                                         selector:@selector(tick:)];
+        if (@available(iOS 15.0, *)) {
+            self.displayLink.preferredFrameRateRange =
+                CAFrameRateRangeMake(30, 60, 60);
+        } else {
+            self.displayLink.preferredFramesPerSecond = 60;
+        }
+        [self.displayLink addToRunLoop:[NSRunLoop mainRunLoop]
+                               forMode:NSRunLoopCommonModes];
+    }
+
+    if (!self.pollTimer) {
+        self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
+                                                            target:self
+                                                          selector:@selector(pollTimerFired:)
+                                                          userInfo:nil
+                                                           repeats:YES];
+    }
+    [self scanForCandidates];
+}
+
+- (void)pollAudio {
+    @try {
+        self.audioPlaying =
+            [AVAudioSession sharedInstance].isOtherAudioPlaying;
+    } @catch (__unused NSException *exception) {
+        self.audioPlaying = NO;
+    }
+}
+
+- (void)pollTimerFired:(NSTimer *)timer {
+    [self pollAudio];
+    if (!gIGEnabled || !self.audioPlaying) return;
+    // Rescan only while we should be visible but are not tracking, plus a
+    // slow periodic rescan in case the aperture hierarchy was rebuilt.
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (!self.trackingIsland || now - self.lastScanTime > 10.0) {
+        [self scanForCandidates];
+    }
+}
+
+- (void)registerCandidate:(UIView *)view {
+    if (![view isKindOfClass:[UIView class]]) return;
+    if (view == self.overlay) return;
+    if (![self.candidates containsObject:view]) {
+        [self.candidates addObject:view];
+    }
+}
+
+- (BOOL)isCandidateClassName:(NSString *)className {
+    if (!className) return NO;
+    BOOL aperture = [className containsString:@"SystemAperture"];
+    BOOL container = [className containsString:@"Container"];
+    BOOL content = [className containsString:@"ContainerViewContentView"];
+    return aperture && (container || content);
+}
+
+- (void)scanView:(UIView *)view depth:(NSUInteger)depth {
+    if (!view || depth > 14) return;
+    NSString *className = NSStringFromClass([view class]);
+    if ([self isCandidateClassName:className]) {
+        [self registerCandidate:view];
+    }
+    for (UIView *subview in view.subviews) {
+        [self scanView:subview depth:depth + 1];
+    }
+}
+
+- (void)scanForCandidates {
+    self.lastScanTime = [NSDate timeIntervalSinceReferenceDate];
+    @try {
+        for (UIWindow *window in [UIApplication sharedApplication].windows) {
+            [self scanView:window depth:0];
+        }
+    } @catch (__unused NSException *exception) {
+        // SpringBoard internals vary by iOS build; a failed scan must
+        // never take SpringBoard down. The next scan can try again.
+    }
+}
+
+// Adapted from IslandPika's currentIslandRect, minus the simulated /
+// physical-geometry fallbacks: IslandGlow hides when no real island
+// container is found.
+- (BOOL)currentIslandRect:(CGRect *)outRect
+                   window:(UIWindow **)outWindow
+             cornerRadius:(CGFloat *)outRadius {
+    NSMutableArray<UIView *> *validViews = [NSMutableArray array];
+    NSMutableArray<NSValue *> *validRects = [NSMutableArray array];
+    UIView *largestView = nil;
+    CGRect largestRect = CGRectZero;
+    CGFloat largestArea = 0;
+
+    for (UIView *view in self.candidates.allObjects) {
+        if (!view.window || view.hidden || view.alpha < 0.03 ||
+            view.layer.opacity < 0.03) {
+            continue;
+        }
+        CGRect rect = [view convertRect:view.bounds toView:view.window];
+        CGFloat width = CGRectGetWidth(rect);
+        CGFloat height = CGRectGetHeight(rect);
+        if (!isfinite(rect.origin.x) || !isfinite(rect.origin.y) ||
+            width < 18.0 || height < 18.0 ||
+            width > CGRectGetWidth(view.window.bounds) + 2.0 ||
+            height > 300.0) {
+            continue;
+        }
+        if (width > CGRectGetWidth(view.window.bounds) * 0.98 &&
+            height > CGRectGetHeight(view.window.bounds) * 0.55) {
+            continue;
+        }
+        [validViews addObject:view];
+        [validRects addObject:[NSValue valueWithCGRect:rect]];
+        CGFloat area = width * height;
+        if (area > largestArea) {
+            largestArea = area;
+            largestView = view;
+            largestRect = rect;
+        }
+    }
+
+    if (!largestView) return NO;
+
+    CGRect unionRect = largestRect;
+    for (NSUInteger i = 0; i < validViews.count; i++) {
+        UIView *view = validViews[i];
+        if (view.window != largestView.window) continue;
+        CGRect rect = validRects[i].CGRectValue;
+        if (CGRectGetMaxY(rect) < CGRectGetMinY(largestRect) - 90.0 ||
+            CGRectGetMinY(rect) > CGRectGetMaxY(largestRect) + 90.0) {
+            continue;
+        }
+        unionRect = CGRectUnion(unionRect, rect);
+    }
+
+    if (CGRectGetWidth(unionRect) < 70.0 ||
+        CGRectGetHeight(unionRect) < 26.0 ||
+        CGRectGetHeight(unionRect) > 300.0) {
+        return NO;
+    }
+
+    CGFloat radius = largestView.layer.cornerRadius;
+    if (radius <= 0.5 || CGRectGetHeight(unionRect) > 52.0) {
+        radius = MIN(CGRectGetHeight(unionRect) / 2.0, 38.0);
+    }
+    if (outRect) *outRect = unionRect;
+    if (outWindow) *outWindow = largestView.window;
+    if (outRadius) *outRadius = radius;
+    return YES;
+}
+
+- (void)tick:(CADisplayLink *)displayLink {
+    CFTimeInterval dt = self.lastTimestamp > 0
+        ? MIN(MAX(displayLink.timestamp - self.lastTimestamp, 0.0), 0.10)
+        : 0.0;
+    self.lastTimestamp = displayLink.timestamp;
+
+    BOOL wantVisible = gIGEnabled && self.audioPlaying;
+    if (!wantVisible && self.overlay.alpha <= 0.001) {
+        self.overlay.hidden = YES;
+        self.trackingIsland = NO;
+        return; // cheap idle path: no island tracking while silent/off
+    }
+
+    CGRect islandRect = CGRectZero;
+    UIWindow *window = nil;
+    CGFloat cornerRadius = 0;
+    BOOL found = wantVisible &&
+        [self currentIslandRect:&islandRect
+                         window:&window
+                   cornerRadius:&cornerRadius];
+    self.trackingIsland = found;
+
+    if (found) {
+        if (self.overlay.superview != window) {
+            [self.overlay removeFromSuperview];
+            [window addSubview:self.overlay];
+        }
+        if (window.subviews.lastObject != self.overlay) {
+            [window bringSubviewToFront:self.overlay];
+        }
+        CGRect frame = CGRectInset(islandRect,
+                                   -kIGOverlayPadding, -kIGOverlayPadding);
+        BOOL sizeChanged =
+            fabs(CGRectGetWidth(frame) - CGRectGetWidth(self.overlay.frame)) > 0.5 ||
+            fabs(CGRectGetHeight(frame) - CGRectGetHeight(self.overlay.frame)) > 0.5;
+        self.overlay.frame = frame;
+        if (sizeChanged ||
+            fabs(cornerRadius - self.overlay.islandCornerRadius) > 0.5) {
+            [self.overlay layoutForIslandSize:islandRect.size
+                                 cornerRadius:cornerRadius];
+        }
+    }
+
+    CGFloat target = found ? 1.0 : 0.0;
+    CGFloat alpha = self.overlay.alpha;
+    CGFloat step = dt * 3.0; // ~0.33s fade in/out
+    alpha += MIN(MAX(target - alpha, -step), step);
+    self.overlay.alpha = MIN(MAX(alpha, 0.0), 1.0);
+    self.overlay.hidden = self.overlay.alpha <= 0.001;
+
+    if (!self.overlay.hidden) {
+        [self.overlay advanceWithDelta:dt];
+    }
+}
+
+@end
+
+static void IGPreferencesChanged(CFNotificationCenterRef center,
+                                 void *observer,
+                                 CFStringRef name,
+                                 const void *object,
+                                 CFDictionaryRef userInfo) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        IGReloadPreferences();
+        [[IGManager sharedManager] applyPreferences];
+        [[IGManager sharedManager] pollAudio];
+    });
+}
+
+#pragma mark - Optional private-class hooks (guarded)
+
+typedef void (*IGVoidIMP)(id, SEL);
+static IGVoidIMP gIGOriginalContainerLayout = NULL;
+static IGVoidIMP gIGOriginalContentLayout = NULL;
+static IGVoidIMP gIGOriginalApertureVCLayout = NULL;
+
+static void IGContainerLayoutSubviews(id self, SEL _cmd) {
+    if (gIGOriginalContainerLayout) gIGOriginalContainerLayout(self, _cmd);
+    [[IGManager sharedManager] registerCandidate:(UIView *)self];
+}
+
+static void IGContentLayoutSubviews(id self, SEL _cmd) {
+    if (gIGOriginalContentLayout) gIGOriginalContentLayout(self, _cmd);
+    [[IGManager sharedManager] registerCandidate:(UIView *)self];
+}
+
+static void IGApertureVCLayout(id self, SEL _cmd) {
+    if (gIGOriginalApertureVCLayout) gIGOriginalApertureVCLayout(self, _cmd);
+    UIView *view = nil;
+    if ([self respondsToSelector:@selector(view)]) {
+        view = [self view];
+    }
+    if (view) {
+        [[IGManager sharedManager] scanView:view depth:0];
+    }
+}
+
+static BOOL IGInstallHook(Class cls, SEL selector, IMP replacement,
+                          IGVoidIMP *original) {
+    if (!cls || !selector || !replacement || !original || *original) {
+        return NO;
+    }
+    Method method = class_getInstanceMethod(cls, selector);
+    if (!method) return NO;
+
+    IMP originalIMP = method_getImplementation(method);
+    const char *types = method_getTypeEncoding(method);
+    *original = (IGVoidIMP)originalIMP;
+
+    // If the private class inherits the method, add an override to that
+    // class only. Replacing the inherited Method would alter UIView.
+    if (!class_addMethod(cls, selector, replacement, types)) {
+        method_setImplementation(method, replacement);
+    }
+    return YES;
+}
+
+static void IGInstallHooks(void) {
+    IGInstallHook(NSClassFromString(@"SBSystemApertureContainerView"),
+                  @selector(layoutSubviews),
+                  (IMP)IGContainerLayoutSubviews,
+                  &gIGOriginalContainerLayout);
+    IGInstallHook(NSClassFromString(@"_SBSystemApertureContainerViewContentView"),
+                  @selector(layoutSubviews),
+                  (IMP)IGContentLayoutSubviews,
+                  &gIGOriginalContentLayout);
+    IGInstallHook(NSClassFromString(@"SBSystemApertureViewController"),
+                  @selector(viewDidLayoutSubviews),
+                  (IMP)IGApertureVCLayout,
+                  &gIGOriginalApertureVCLayout);
+}
+
+static void IGBoot(void) {
+    @autoreleasepool {
+
+        IGReloadPreferences();
+        CFNotificationCenterAddObserver(
+            CFNotificationCenterGetDarwinNotifyCenter(),
+            NULL,
+            IGPreferencesChanged,
+            (__bridge CFStringRef)kIGPreferencesNotification,
+            NULL,
+            CFNotificationSuspensionBehaviorDeliverImmediately);
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            IGInstallHooks();
+            [[IGManager sharedManager] start];
+
+            // Private classes / aperture window can appear a little after
+            // SpringBoard starts; retry briefly.
+            for (NSNumber *delay in @[@0.5, @1.5, @3.0, @6.0]) {
+                dispatch_after(
+                    dispatch_time(DISPATCH_TIME_NOW,
+                                  (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+                    dispatch_get_main_queue(), ^{
+                        IGInstallHooks();
+                        [[IGManager sharedManager] scanForCandidates];
+                    });
+            }
+        });
+    }
+
+}
+
+
+#pragma mark - DesktopPet 模块（并入灵动岛宠物）
+
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+#import <ImageIO/ImageIO.h>
+#import <math.h>
+#import <stdlib.h>
+
+// DesktopPet — a pet that wanders around the home screen.
+// SpringBoard only (see DesktopPet.plist filter + the bundle check in %ctor).
+// Everything private is looked up by name, checked with respondsToSelector:,
+// and wrapped in @try/@catch so a changed SpringBoard internal can at worst
+// make the pet stay visible, never crash SpringBoard.
+
+static NSString * const kDPPreferencesPath = @"/var/mobile/Library/Preferences/com.jiboteng.islandpika.plist";
+static NSString * const kDPPreferencesNotification = @"com.jiboteng.islandpika/preferences.changed";
+
+static NSString * const kDPPreferencesDomain = @"com.jiboteng.islandpika";
+
+// 设置 App 写的是 cfprefsd 里的域，plist 文件不一定马上落盘；两边合并读，
+// 以 cfprefsd 为准，文件当兜底。这样改完设置立刻生效，不会读不到值。
+static NSDictionary *DPMergedPreferences(void) {
+    NSMutableDictionary *merged = [NSMutableDictionary dictionary];
+    NSDictionary *filePrefs = [NSDictionary dictionaryWithContentsOfFile:kDPPreferencesPath];
+    if ([filePrefs isKindOfClass:[NSDictionary class]]) {
+        [merged addEntriesFromDictionary:filePrefs];
+    }
+    CFPropertyListRef copied = CFPreferencesCopyMultiple(
+        NULL,
+        (__bridge CFStringRef)kDPPreferencesDomain,
+        kCFPreferencesCurrentUser,
+        kCFPreferencesAnyHost);
+    if (copied) {
+        NSDictionary *live = (__bridge_transfer NSDictionary *)copied;
+        if ([live isKindOfClass:[NSDictionary class]]) {
+            [merged addEntriesFromDictionary:live];
+        }
+    }
+    return merged;
+}
+
+// Shared with IslandPika: if the user picked a custom pet image there, reuse it.
+static UIImage *gDPCustomImage = nil;
+static NSTimeInterval gDPCustomImageModifiedTime = -1;
+
+static NSString * const kDPCustomImagePaths[] = {
+    @"/var/mobile/Library/IslandPika/custom.png",
+    @"/var/mobile/Library/Preferences/IslandPika/custom.png",
+};
+static const int kDPCustomImagePathCount = 2;
+
+static NSString *DPExistingCustomImagePath(NSTimeInterval *outModified) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (int i = 0; i < kDPCustomImagePathCount; i++) {
+        NSDictionary *attributes = [fm attributesOfItemAtPath:kDPCustomImagePaths[i] error:nil];
+        NSTimeInterval modified = [attributes[NSFileModificationDate] timeIntervalSince1970];
+        if (modified > 0) {
+            if (outModified) *outModified = modified;
+            return kDPCustomImagePaths[i];
+        }
+    }
+    if (outModified) *outModified = 0;
+    return nil;
+}
+
+// 用 ImageIO 缩略图解码：用户塞多大的图，解码上限都只有 256px，
+// 不会在 SpringBoard 里整图解码把内存撑爆进安全模式。
+static UIImage *DPDecodeCustomImage(NSString *path) {
+    if (path.length == 0) return nil;
+    NSURL *url = [NSURL fileURLWithPath:path];
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+    if (!source) return nil;
+    NSDictionary *options = @{
+        (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+        (id)kCGImageSourceThumbnailMaxPixelSize: @(256),
+        (id)kCGImageSourceShouldCacheImmediately: @YES,
+    };
+    CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(
+        source, 0, (__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    if (!thumbnail) return nil;
+    UIImage *image = [UIImage imageWithCGImage:thumbnail
+                                         scale:2.0
+                                   orientation:UIImageOrientationUp];
+    CGImageRelease(thumbnail);
+    return image;
+}
+
+static void DPLoadCustomImageIfNeeded(BOOL force) {
+    NSTimeInterval modified = 0;
+    NSString *path = DPExistingCustomImagePath(&modified);
+    if (!force && modified == gDPCustomImageModifiedTime) return;
+    gDPCustomImageModifiedTime = modified;
+    UIImage *image = nil;
+    @try {
+        image = DPDecodeCustomImage(path);
+    } @catch (__unused NSException *exception) {
+        image = nil;
+    }
+    gDPCustomImage = image;
+}
+
+static BOOL gDPEnabled = NO;
+static BOOL gDPTapInteraction = YES;
+static CGFloat gDPSizeMultiplier = 1.0;
+static CGFloat gDPSpeedMultiplier = 1.0;
+
+static void DPReloadPreferences(void) {
+    NSDictionary *prefs = DPMergedPreferences();
+    if (![prefs isKindOfClass:[NSDictionary class]]) {
+        gDPEnabled = NO;
+        gDPTapInteraction = YES;
+        gDPSizeMultiplier = 1.0;
+        gDPSpeedMultiplier = 1.0;
+        DPLoadCustomImageIfNeeded(YES);
+        return;
+    }
+    NSNumber *enabled = prefs[@"desktopPet"];
+    NSNumber *tap = prefs[@"desktopPetTap"];
+    NSNumber *size = prefs[@"desktopPetSize"];
+    NSNumber *speed = prefs[@"desktopPetSpeed"];
+    gDPEnabled = enabled ? enabled.boolValue : NO;
+    gDPTapInteraction = tap ? tap.boolValue : YES;
+    gDPSizeMultiplier = size ? MIN(MAX(size.doubleValue, 0.5), 2.0) : 1.0;
+    gDPSpeedMultiplier = speed ? MIN(MAX(speed.doubleValue, 0.4), 2.5) : 1.0;
+    DPLoadCustomImageIfNeeded(YES);
+}
+
+@class DPManager;
+static void DPPreferencesChanged(CFNotificationCenterRef center,
+                                 void *observer,
+                                 CFStringRef name,
+                                 const void *object,
+                                 CFDictionaryRef userInfo);
+
+#pragma mark - Pet drawing (adapted from IslandPika's drawn fallback pet)
+
+static UIColor *DPColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+    return [UIColor colorWithRed:r green:g blue:b alpha:a];
+}
+
+static void DPDrawGradientEllipse(CGContextRef ctx, CGRect rect,
+                                  UIColor *light, UIColor *base, UIColor *dark) {
+    CGContextSaveGState(ctx);
+    CGContextAddEllipseInRect(ctx, rect);
+    CGContextClip(ctx);
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    NSArray *colors = @[(id)light.CGColor, (id)base.CGColor, (id)dark.CGColor];
+    CGFloat locations[] = {0.0, 0.55, 1.0};
+    CGGradientRef gradient = CGGradientCreateWithColors(colorSpace,
+                                                         (__bridge CFArrayRef)colors,
+                                                         locations);
+    CGPoint center = CGPointMake(CGRectGetMinX(rect) + CGRectGetWidth(rect) * 0.34,
+                                 CGRectGetMinY(rect) + CGRectGetHeight(rect) * 0.28);
+    CGFloat radius = MAX(CGRectGetWidth(rect), CGRectGetHeight(rect)) * 0.78;
+    CGContextDrawRadialGradient(ctx, gradient, center, 1.0, center, radius,
+                                kCGGradientDrawsAfterEndLocation);
+    CGGradientRelease(gradient);
+    CGColorSpaceRelease(colorSpace);
+    CGContextRestoreGState(ctx);
+    CGContextSaveGState(ctx);
+    CGContextSetStrokeColorWithColor(ctx, DPColor(0.72, 0.42, 0.03, 0.28).CGColor);
+    CGContextSetLineWidth(ctx, 0.7);
+    CGContextStrokeEllipseInRect(ctx, CGRectInset(rect, 0.35, 0.35));
+    CGContextRestoreGState(ctx);
+}
+
+static void DPDrawCapsule(CGContextRef ctx, CGPoint center, CGFloat length,
+                          CGFloat width, CGFloat angle, UIColor *fill) {
+    CGContextSaveGState(ctx);
+    CGContextTranslateCTM(ctx, center.x, center.y);
+    CGContextRotateCTM(ctx, angle);
+    CGRect rect = CGRectMake(-length / 2.0, -width / 2.0, length, width);
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect
+                                                    cornerRadius:width / 2.0];
+    [fill setFill];
+    [path fill];
+    [DPColor(0.45, 0.25, 0.02, 0.20) setStroke];
+    path.lineWidth = 0.6;
+    [path stroke];
+    CGContextRestoreGState(ctx);
+}
+
+static void DPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger count,
+                          UIColor *fill, UIColor *stroke) {
+    if (count < 3) return;
+    for (int pass = 0; pass < 2; pass++) {
+        CGContextSaveGState(ctx);
+        CGContextBeginPath(ctx);
+        CGContextMoveToPoint(ctx, points[0].x, points[0].y);
+        for (NSUInteger i = 1; i < count; i++) {
+            CGContextAddLineToPoint(ctx, points[i].x, points[i].y);
+        }
+        CGContextClosePath(ctx);
+        if (pass == 0) {
+            CGContextSetFillColorWithColor(ctx, fill.CGColor);
+            CGContextFillPath(ctx);
+        } else {
+            CGContextSetStrokeColorWithColor(ctx, stroke.CGColor);
+            CGContextSetLineWidth(ctx, 0.7);
+            CGContextStrokePath(ctx);
+        }
+        CGContextRestoreGState(ctx);
+    }
+}
+
+// The pet faces +x in local coordinates; the manager flips it horizontally
+// with the view transform when it walks left.
+@interface DPPetView : UIView
+@property (nonatomic, assign) BOOL legPhase;
+@property (nonatomic, strong) UIImage *customImage;
+@end
+
+@implementation DPPetView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.userInteractionEnabled = YES;
+        self.contentMode = UIViewContentModeRedraw;
+    }
+    return self;
+}
+
+- (void)setLegPhase:(BOOL)legPhase {
+    if (_legPhase == legPhase) return;
+    _legPhase = legPhase;
+    [self setNeedsDisplay];
+}
+
+- (void)setCustomImage:(UIImage *)customImage {
+    if (_customImage == customImage) return;
+    _customImage = customImage;
+    [self setNeedsDisplay];
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    if (!ctx) return;
+    CGContextTranslateCTM(ctx, CGRectGetMidX(rect), CGRectGetMidY(rect));
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextSetLineJoin(ctx, kCGLineJoinRound);
+
+    if (self.customImage) {
+        CGSize imageSize = self.customImage.size;
+        if (imageSize.width > 0 && imageSize.height > 0) {
+            CGFloat bob = self.legPhase ? -1.2 : 1.2;
+            CGContextTranslateCTM(ctx, 0, bob);
+            CGContextSaveGState(ctx);
+            CGContextSetFillColorWithColor(ctx, DPColor(0, 0, 0, 0.22).CGColor);
+            CGContextFillEllipseInRect(ctx, CGRectMake(-18, 20, 36, 6));
+            CGContextRestoreGState(ctx);
+            CGFloat scale = MIN(62.0 / imageSize.width, 52.0 / imageSize.height);
+            CGSize drawSize = CGSizeMake(imageSize.width * scale,
+                                         imageSize.height * scale);
+            CGRect drawRect = CGRectMake(-drawSize.width / 2.0,
+                                         -drawSize.height / 2.0,
+                                         drawSize.width, drawSize.height);
+            CGContextSaveGState(ctx);
+            CGContextSetShadowWithColor(ctx, CGSizeMake(0, 1.5), 3.0,
+                                        DPColor(0, 0, 0, 0.28).CGColor);
+            [self.customImage drawInRect:drawRect];
+            CGContextRestoreGState(ctx);
+            return;
+        }
+    }
+
+    UIColor *lightYellow = DPColor(1.00, 0.96, 0.58, 1.0);
+    UIColor *yellow = DPColor(1.00, 0.82, 0.12, 1.0);
+    UIColor *darkYellow = DPColor(0.92, 0.62, 0.04, 1.0);
+    UIColor *farYellow = DPColor(0.88, 0.60, 0.05, 1.0);
+    UIColor *brown = DPColor(0.48, 0.27, 0.08, 1.0);
+    UIColor *black = DPColor(0.05, 0.04, 0.03, 1.0);
+    UIColor *red = DPColor(0.94, 0.12, 0.10, 1.0);
+
+    CGFloat swing = self.legPhase ? 0.48 : -0.48;
+    CGFloat bob = self.legPhase ? -1.0 : 1.0;
+    CGContextTranslateCTM(ctx, 0, bob);
+
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, DPColor(0, 0, 0, 0.22).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(-19, 17, 38, 6.5));
+    CGContextRestoreGState(ctx);
+
+    CGPoint tail[] = {
+        CGPointMake(-12, 1), CGPointMake(-24, -3), CGPointMake(-19, 3),
+        CGPointMake(-30, 0), CGPointMake(-23, 11), CGPointMake(-18, 6),
+        CGPointMake(-11, 9)
+    };
+    DPDrawPolygon(ctx, tail, 7, yellow, DPColor(0.55, 0.32, 0.02, 0.35));
+    CGPoint tailBase[] = {
+        CGPointMake(-14, 3), CGPointMake(-18, 6),
+        CGPointMake(-13, 10), CGPointMake(-10, 7)
+    };
+    DPDrawPolygon(ctx, tailBase, 4, brown, DPColor(0.30, 0.16, 0.03, 0.35));
+
+    DPDrawCapsule(ctx, CGPointMake(5, -12), 24, 6.0, 0.62, farYellow);
+    DPDrawCapsule(ctx, CGPointMake(-2, -16.5), 9, 6.0, 0.62, black);
+    DPDrawCapsule(ctx, CGPointMake(10, 10), 13, 5.0, M_PI_2 - swing, farYellow);
+    DPDrawCapsule(ctx, CGPointMake(-11, 10), 13, 5.0, M_PI_2 + swing, farYellow);
+
+    CGContextSaveGState(ctx);
+    CGContextSetShadowWithColor(ctx, CGSizeMake(1.5, 2.5), 3.0,
+                                DPColor(0, 0, 0, 0.28).CGColor);
+    DPDrawGradientEllipse(ctx, CGRectMake(-19, -9, 35, 21),
+                          lightYellow, yellow, darkYellow);
+    CGContextRestoreGState(ctx);
+
+    DPDrawCapsule(ctx, CGPointMake(-10, -6), 10, 3.0, 0.82, brown);
+    DPDrawCapsule(ctx, CGPointMake(-15, -2.5), 9, 3.0, 0.82, brown);
+
+    DPDrawCapsule(ctx, CGPointMake(8, -11), 23, 6.4, 0.55, yellow);
+    DPDrawCapsule(ctx, CGPointMake(0.5, -15.5), 9, 6.4, 0.55, black);
+
+    DPDrawGradientEllipse(ctx, CGRectMake(3, -14, 23, 21),
+                          lightYellow, yellow, darkYellow);
+    DPDrawGradientEllipse(ctx, CGRectMake(15, -5, 13, 10),
+                          DPColor(1.0, 0.98, 0.72, 1.0),
+                          DPColor(1.0, 0.88, 0.28, 1.0), yellow);
+
+    DPDrawGradientEllipse(ctx, CGRectMake(16, -1, 8.5, 8.5),
+                          DPColor(1.0, 0.42, 0.34, 1.0), red,
+                          DPColor(0.72, 0.05, 0.05, 1.0));
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, black.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(16.5, -8.5, 4.6, 5.2));
+    CGContextSetFillColorWithColor(ctx, [UIColor whiteColor].CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(18.4, -7.8, 1.5, 1.5));
+    CGContextSetFillColorWithColor(ctx, black.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(26.2, -4.2, 2.2, 1.6));
+    CGContextSetStrokeColorWithColor(ctx, black.CGColor);
+    CGContextSetLineWidth(ctx, 0.9);
+    CGContextBeginPath(ctx);
+    CGContextAddArc(ctx, 24.5, -1.2, 2.4, 0.15, M_PI * 0.82, NO);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+
+    DPDrawCapsule(ctx, CGPointMake(7, 5), 11, 4.2, M_PI_2 - swing * 0.55, yellow);
+    DPDrawCapsule(ctx, CGPointMake(12, 11), 14, 5.4, M_PI_2 + swing, yellow);
+    DPDrawCapsule(ctx, CGPointMake(-9, 11), 14, 5.4, M_PI_2 - swing, yellow);
+}
+
+@end
+
+#pragma mark - Passthrough overlay window
+
+// Touches pass through everywhere except on the pet itself, so the home
+// screen underneath stays fully usable.
+@interface DPPassthroughWindow : UIWindow
+@property (nonatomic, weak) UIView *petView;
+@property (nonatomic, assign) BOOL petInteractive;
+@end
+
+@implementation DPPassthroughWindow
+
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    if (!self.petInteractive || !self.petView || self.petView.hidden) return nil;
+    CGPoint inPet = [self.petView convertPoint:point fromView:self];
+    // Slightly generous hit area so a small pet is still easy to grab.
+    CGRect hitBounds = CGRectInset(self.petView.bounds, -10.0, -10.0);
+    if (CGRectContainsPoint(hitBounds, inPet)) return self.petView;
+    return nil;
+}
+
+@end
+
+#pragma mark - Guarded private-state queries
+
+typedef BOOL (*DPBoolIMP)(id, SEL);
+typedef id (*DPIdIMP)(id, SEL);
+
+static BOOL DPCallBool(id target, SEL selector, BOOL *outValue) {
+    if (!target || !selector) return NO;
+    @try {
+        if (![target respondsToSelector:selector]) return NO;
+        DPBoolIMP imp = (DPBoolIMP)[target methodForSelector:selector];
+        if (!imp) return NO;
+        if (outValue) *outValue = imp(target, selector);
+        return YES;
+    } @catch (__unused NSException *exception) {
+        return NO;
+    }
+}
+
+static id DPCallId(id target, SEL selector) {
+    if (!target || !selector) return nil;
+    @try {
+        if (![target respondsToSelector:selector]) return nil;
+        DPIdIMP imp = (DPIdIMP)[target methodForSelector:selector];
+        if (!imp) return nil;
+        return imp(target, selector);
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+}
+
+// YES only when we positively detect the lock screen. If the private class
+// or selectors are missing we return NO (pet may show on the lock screen).
+static BOOL DPIsLocked(void) {
+    Class cls = NSClassFromString(@"SBLockScreenManager");
+    if (!cls) return NO;
+    id manager = DPCallId(cls, NSSelectorFromString(@"sharedInstance"));
+    if (!manager) return NO;
+    BOOL value = NO;
+    if (DPCallBool(manager, NSSelectorFromString(@"isUILocked"), &value) && value) {
+        return YES;
+    }
+    if (DPCallBool(manager, NSSelectorFromString(@"isLockScreenActive"), &value) && value) {
+        return YES;
+    }
+    return NO;
+}
+
+// Bundle id of the frontmost app, or nil when SpringBoard itself is frontmost
+// (home screen) or when detection is unavailable. Callers must treat nil as
+// "probably home screen" — that is the honest limitation of this approach.
+static NSString *DPFrontmostBundleID(void) {
+    UIApplication *app = [UIApplication sharedApplication];
+    id front = DPCallId(app, NSSelectorFromString(@"_accessibilityFrontMostApplication"));
+    if (!front) front = DPCallId(app, NSSelectorFromString(@"frontmostApplication"));
+    if (!front) return nil;
+    id bundleID = DPCallId(front, NSSelectorFromString(@"bundleIdentifier"));
+    if (![bundleID isKindOfClass:[NSString class]]) {
+        bundleID = DPCallId(front, NSSelectorFromString(@"displayIdentifier"));
+    }
+    return [bundleID isKindOfClass:[NSString class]] ? bundleID : nil;
+}
+
+#pragma mark - Manager
+
+typedef NS_ENUM(NSInteger, DPState) {
+    DPStateWalking,
+    DPStatePaused,    // sitting still for a bit
+    DPStateJumpSpin,  // tap reaction
+    DPStateDragging,
+    DPStateFalling,   // dropped, bouncing
+};
+
+static CGFloat DPRandom(CGFloat min, CGFloat max) {
+    if (max <= min) return min;
+    return min + (max - min) * (arc4random_uniform(10001) / 10000.0);
+}
+
+@interface DPManager : NSObject
+@property (nonatomic, strong) DPPassthroughWindow *window;
+@property (nonatomic, strong) DPPetView *petView;
+@property (nonatomic, strong) UILabel *bubbleLabel;
+@property (nonatomic, strong) CADisplayLink *displayLink;
+@property (nonatomic, strong) NSTimer *pollTimer;
+@property (nonatomic, assign) CFTimeInterval lastTimestamp;
+@property (nonatomic, assign) NSTimeInterval lastVisibilityCheck;
+@property (nonatomic, assign) BOOL shouldBeVisible;
+@property (nonatomic, assign) DPState state;
+@property (nonatomic, assign) CGPoint petCenter;
+@property (nonatomic, assign) CGPoint waypoint;
+@property (nonatomic, assign) CGFloat facing;        // +1 right, -1 left
+@property (nonatomic, assign) CGFloat distanceWalked;
+@property (nonatomic, assign) CGFloat speedBoost;    // >1 while running off after a drop
+@property (nonatomic, assign) NSTimeInterval stateEndsAt;
+@property (nonatomic, assign) NSTimeInterval jumpStartedAt;
+@property (nonatomic, assign) CGPoint dragOffset;
+@property (nonatomic, assign) CGFloat fallVelocityY;
+@property (nonatomic, assign) CGFloat fallFloorY;
+@property (nonatomic, assign) NSTimeInterval bubbleUntil;
+@property (nonatomic, assign) CGSize lastBoundsSize;
++ (instancetype)sharedManager;
+- (void)start;
+- (void)refreshVisibility;
+- (void)applyPreferences;
+@end
+
+@implementation DPManager
+
++ (instancetype)sharedManager {
+    static DPManager *manager;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        manager = [[DPManager alloc] init];
+    });
+    return manager;
+}
+
+- (instancetype)init {
+    self = [super init];
+    if (self) {
+        _state = DPStateWalking;
+        _facing = 1.0;
+        _speedBoost = 1.0;
+        _petCenter = CGPointMake(120, 320);
+        _waypoint = CGPointMake(280, 420);
+    }
+    return self;
+}
+
+#pragma mark Setup
+
+- (DPPassthroughWindow *)ensureWindow {
+    if (self.window) return self.window;
+
+    CGRect bounds = [UIScreen mainScreen].bounds;
+    DPPassthroughWindow *window = nil;
+    UIWindowScene *scene = [UIApplication sharedApplication].keyWindow.windowScene;
+    if (!scene) {
+        for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+            if ([candidate isKindOfClass:[UIWindowScene class]]) {
+                scene = (UIWindowScene *)candidate;
+                break;
+            }
+        }
+    }
+    if (scene) {
+        window = [[DPPassthroughWindow alloc] initWithWindowScene:scene];
+        window.frame = bounds;
+    } else {
+        window = [[DPPassthroughWindow alloc] initWithFrame:bounds];
+    }
+
+    UIViewController *root = [[UIViewController alloc] init];
+    root.view.backgroundColor = [UIColor clearColor];
+    window.rootViewController = root;
+    window.backgroundColor = [UIColor clearColor];
+    window.opaque = NO;
+    // Above the status bar and home screen, below alerts. We never make it
+    // key, so it cannot steal keyboard/first-responder status.
+    window.windowLevel = UIWindowLevelStatusBar + 100.0;
+    window.hidden = YES;
+
+    self.petView = [[DPPetView alloc] initWithFrame:CGRectMake(0, 0, 72, 56)];
+    self.petView.center = self.petCenter;
+    [root.view addSubview:self.petView];
+    window.petView = self.petView;
+
+    self.bubbleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    self.bubbleLabel.font = [UIFont systemFontOfSize:19.0];
+    self.bubbleLabel.textAlignment = NSTextAlignmentCenter;
+    self.bubbleLabel.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.88];
+    self.bubbleLabel.layer.cornerRadius = 13.0;
+    self.bubbleLabel.layer.masksToBounds = YES;
+    self.bubbleLabel.alpha = 0.0;
+    self.bubbleLabel.userInteractionEnabled = NO;
+    [root.view addSubview:self.bubbleLabel];
+
+    UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc]
+        initWithTarget:self action:@selector(handleTap:)];
+    UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc]
+        initWithTarget:self action:@selector(handlePan:)];
+    [tap requireGestureRecognizerToFail:pan];
+    [self.petView addGestureRecognizer:tap];
+    [self.petView addGestureRecognizer:pan];
+
+    self.window = window;
+    self.lastBoundsSize = bounds.size;
+    return window;
+}
+
+- (void)start {
+    DPReloadPreferences();
+    [self ensureWindow];
+
+    if (!self.displayLink) {
+        self.displayLink = [CADisplayLink displayLinkWithTarget:self
+                                                         selector:@selector(tick:)];
+        if (@available(iOS 15.0, *)) {
+            self.displayLink.preferredFrameRateRange = CAFrameRateRangeMake(30, 60, 60);
+        } else {
+            self.displayLink.preferredFramesPerSecond = 60;
+        }
+        [self.displayLink addToRunLoop:[NSRunLoop mainRunLoop]
+                               forMode:NSRunLoopCommonModes];
+    }
+    if (!self.pollTimer) {
+        // Cheap 2 Hz poll: visibility (lock screen / in-app), custom image
+        // changes, and resuming the display link after it was paused.
+        self.pollTimer = [NSTimer scheduledTimerWithTimeInterval:0.5
+                                                          target:self
+                                                        selector:@selector(pollTimerFired:)
+                                                        userInfo:nil
+                                                         repeats:YES];
+    }
+    [self refreshVisibility];
+}
+
+- (void)applyPreferences {
+    DPReloadPreferences();
+    if (self.petView) self.petView.customImage = gDPCustomImage;
+    [self refreshVisibility];
+}
+
+#pragma mark Visibility
+
+- (void)refreshVisibility {
+    self.lastVisibilityCheck = [NSDate timeIntervalSinceReferenceDate];
+    BOOL visible = gDPEnabled;
+    if (visible && DPIsLocked()) visible = NO;
+    if (visible) {
+        NSString *front = DPFrontmostBundleID();
+        if (front.length > 0 && ![front isEqualToString:@"com.apple.springboard"]) {
+            visible = NO; // a real app is frontmost: hide inside apps
+        }
+    }
+    self.shouldBeVisible = visible;
+
+    DPPassthroughWindow *window = [self ensureWindow];
+    if (!window.windowScene) {
+        // Created before SpringBoard had a scene: attach to one now, or the
+        // window would never appear on screen.
+        for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+            if ([candidate isKindOfClass:[UIWindowScene class]]) {
+                window.windowScene = (UIWindowScene *)candidate;
+                break;
+            }
+        }
+    }
+    window.petInteractive = gDPTapInteraction;
+    window.frame = [UIScreen mainScreen].bounds;
+    if (window.hidden == visible) {
+        window.hidden = !visible;
+    }
+    if (self.displayLink) self.displayLink.paused = !visible;
+    if (visible) {
+        self.lastTimestamp = 0; // avoid a huge dt after being hidden
+        if (self.petView) self.petView.customImage = gDPCustomImage;
+    }
+}
+
+- (void)pollTimerFired:(NSTimer *)timer {
+    DPLoadCustomImageIfNeeded(NO);
+    [self refreshVisibility];
+}
+
+#pragma mark Geometry helpers
+
+- (CGRect)safeAreaForPet {
+    CGRect bounds = [UIScreen mainScreen].bounds;
+    CGFloat halfW = 36.0 * gDPSizeMultiplier + 6.0;
+    CGFloat halfH = 28.0 * gDPSizeMultiplier + 6.0;
+    // Keep clear of the Dynamic Island / status bar at the very top and the
+    // home indicator at the very bottom.
+    CGFloat minY = MAX(96.0, halfH + 56.0);
+    CGFloat maxY = CGRectGetHeight(bounds) - halfH - 24.0;
+    if (maxY < minY) maxY = minY;
+    return CGRectMake(halfW, minY,
+                      MAX(CGRectGetWidth(bounds) - halfW * 2.0, 1.0),
+                      maxY - minY);
+}
+
+- (CGPoint)randomWaypoint {
+    CGRect safe = [self safeAreaForPet];
+    return CGPointMake(DPRandom(CGRectGetMinX(safe), CGRectGetMaxX(safe)),
+                       DPRandom(CGRectGetMinY(safe), CGRectGetMaxY(safe)));
+}
+
+- (CGPoint)clampToSafeArea:(CGPoint)point {
+    CGRect safe = [self safeAreaForPet];
+    point.x = MIN(MAX(point.x, CGRectGetMinX(safe)), CGRectGetMaxX(safe));
+    point.y = MIN(MAX(point.y, CGRectGetMinY(safe)), CGRectGetMaxY(safe));
+    return point;
+}
+
+- (void)showBubble:(NSString *)text duration:(NSTimeInterval)duration {
+    if (!self.bubbleLabel) return;
+    self.bubbleLabel.text = text;
+    [self.bubbleLabel sizeToFit];
+    CGRect frame = self.bubbleLabel.frame;
+    frame.size.width += 16.0;
+    frame.size.height += 8.0;
+    self.bubbleLabel.frame = frame;
+    self.bubbleUntil = [NSDate timeIntervalSinceReferenceDate] + duration;
+}
+
+#pragma mark Gestures
+
+- (void)handleTap:(UITapGestureRecognizer *)recognizer {
+    if (!gDPTapInteraction || recognizer.state != UIGestureRecognizerStateEnded) return;
+    if (self.state == DPStateDragging || self.state == DPStateFalling) return;
+    self.state = DPStateJumpSpin;
+    self.jumpStartedAt = [NSDate timeIntervalSinceReferenceDate];
+    self.stateEndsAt = self.jumpStartedAt + 0.72;
+    [self showBubble:(arc4random_uniform(2) == 0 ? @"⚡" : @"❤️") duration:0.9];
+}
+
+- (void)handlePan:(UIPanGestureRecognizer *)recognizer {
+    if (!gDPTapInteraction || !self.window) return;
+    CGPoint touch = [recognizer locationInView:self.window];
+    switch (recognizer.state) {
+        case UIGestureRecognizerStateBegan:
+            self.state = DPStateDragging;
+            self.dragOffset = CGPointMake(self.petCenter.x - touch.x,
+                                          self.petCenter.y - touch.y);
+            [self showBubble:@"💢" duration:0.8];
+            break;
+        case UIGestureRecognizerStateChanged: {
+            CGRect bounds = [UIScreen mainScreen].bounds;
+            CGPoint center = CGPointMake(touch.x + self.dragOffset.x,
+                                         touch.y + self.dragOffset.y);
+            center.x = MIN(MAX(center.x, 30.0), CGRectGetWidth(bounds) - 30.0);
+            center.y = MIN(MAX(center.y, 60.0), CGRectGetHeight(bounds) - 30.0);
+            self.petCenter = center;
+            break;
+        }
+        case UIGestureRecognizerStateEnded:
+        case UIGestureRecognizerStateCancelled:
+        case UIGestureRecognizerStateFailed: {
+            // Drop a little, bounce, then run off.
+            CGRect safe = [self safeAreaForPet];
+            self.fallFloorY = MIN(self.petCenter.y + 90.0, CGRectGetMaxY(safe));
+            self.fallFloorY = MAX(self.fallFloorY, CGRectGetMinY(safe));
+            if (self.petCenter.y > self.fallFloorY) {
+                CGPoint floorCenter = self.petCenter;
+                floorCenter.y = self.fallFloorY;
+                self.petCenter = floorCenter;
+            }
+            CGFloat velocityY = [recognizer velocityInView:self.window].y;
+            self.fallVelocityY = MIN(MAX(velocityY, -200.0), 500.0);
+            self.state = DPStateFalling;
+            break;
+        }
+        default:
+            break;
+    }
+}
+
+#pragma mark Tick
+
+- (void)tick:(CADisplayLink *)displayLink {
+    if (!self.shouldBeVisible) return;
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (now - self.lastVisibilityCheck > 0.4) {
+        [self refreshVisibility];
+        if (!self.shouldBeVisible) return;
+    }
+
+    CFTimeInterval dt = self.lastTimestamp > 0
+        ? MIN(MAX(displayLink.timestamp - self.lastTimestamp, 0.0), 0.05)
+        : 0.0;
+    self.lastTimestamp = displayLink.timestamp;
+
+    CGRect bounds = [UIScreen mainScreen].bounds;
+    if (!CGSizeEqualToSize(bounds.size, self.lastBoundsSize)) {
+        self.lastBoundsSize = bounds.size;
+        self.window.frame = bounds;
+        self.petCenter = [self clampToSafeArea:self.petCenter];
+        self.waypoint = [self randomWaypoint];
+    }
+
+    CGFloat rotation = 0.0;
+    CGFloat squash = 0.0;
+    CGFloat yOffset = 0.0;
+
+    switch (self.state) {
+        case DPStateWalking: {
+            CGFloat dx = self.waypoint.x - self.petCenter.x;
+            CGFloat dy = self.waypoint.y - self.petCenter.y;
+            CGFloat distance = hypot(dx, dy);
+            CGFloat speed = 58.0 * gDPSpeedMultiplier * self.speedBoost;
+            if (distance < 4.0) {
+                self.speedBoost = 1.0;
+                if (arc4random_uniform(100) < 38) {
+                    // Sit down for a while, sometimes with a bubble.
+                    self.state = DPStatePaused;
+                    self.stateEndsAt = now + DPRandom(1.6, 4.2);
+                    if (arc4random_uniform(100) < 55) {
+                        [self showBubble:(arc4random_uniform(2) == 0 ? @"💤" : @"♪")
+                                duration:1.6];
+                    }
+                } else {
+                    self.waypoint = [self randomWaypoint];
+                }
+                break;
+            }
+            if (fabs(dx) > 2.0) self.facing = dx > 0 ? 1.0 : -1.0;
+            CGFloat step = MIN(speed * dt, distance);
+            CGPoint moved = self.petCenter;
+            moved.x += dx / distance * step;
+            moved.y += dy / distance * step;
+            self.petCenter = moved;
+            self.distanceWalked += step;
+            self.petView.legPhase = ((NSInteger)floor(self.distanceWalked / 8.0) % 2) == 0;
+            yOffset = sin(self.distanceWalked / 8.0 * M_PI) * 1.4; // leg bob
+            rotation = sin(self.distanceWalked / 8.0 * M_PI) * 0.03;
+            break;
+        }
+        case DPStatePaused:
+            squash = 0.06; // settled, slightly squashed sitting pose
+            if (now >= self.stateEndsAt) {
+                self.state = DPStateWalking;
+                self.waypoint = [self randomWaypoint];
+            }
+            break;
+        case DPStateJumpSpin: {
+            CGFloat t = MIN(MAX((now - self.jumpStartedAt) / 0.72, 0.0), 1.0);
+            yOffset = -52.0 * sin(t * M_PI);
+            rotation = self.facing * t * M_PI * 2.0;
+            squash = (t < 0.12 || t > 0.88) ? 0.10 : -0.05;
+            if (now >= self.stateEndsAt) {
+                self.state = DPStateWalking;
+                self.waypoint = [self randomWaypoint];
+            }
+            break;
+        }
+        case DPStateDragging:
+            // Struggle wiggle while held.
+            rotation = sin(now * 26.0) * 0.20;
+            squash = sin(now * 26.0) * 0.05;
+            self.petView.legPhase = ((NSInteger)floor(now * 10.0) % 2) == 0;
+            break;
+        case DPStateFalling: {
+            self.fallVelocityY += 1900.0 * dt; // gravity pt/s^2
+            CGPoint falling = self.petCenter;
+            falling.y += self.fallVelocityY * dt;
+            self.petCenter = falling;
+            if (self.petCenter.y >= self.fallFloorY) {
+                CGPoint floorCenter = self.petCenter;
+                floorCenter.y = self.fallFloorY;
+                self.petCenter = floorCenter;
+                if (fabs(self.fallVelocityY) > 260.0) {
+                    self.fallVelocityY = -self.fallVelocityY * 0.42;
+                    squash = 0.16;
+                } else {
+                    // Landed: run off to a far waypoint, faster than usual.
+                    self.state = DPStateWalking;
+                    self.speedBoost = 2.3;
+                    CGRect safe = [self safeAreaForPet];
+                    CGFloat farX = self.petCenter.x < CGRectGetMidX(safe)
+                        ? DPRandom(CGRectGetMidX(safe), CGRectGetMaxX(safe))
+                        : DPRandom(CGRectGetMinX(safe), CGRectGetMidX(safe));
+                    self.waypoint = CGPointMake(farX,
+                        DPRandom(CGRectGetMinY(safe), CGRectGetMaxY(safe)));
+                    [self showBubble:@"💨" duration:0.7];
+                }
+            }
+            break;
+        }
+    }
+
+    CGFloat size = gDPSizeMultiplier;
+    self.petView.center = CGPointMake(self.petCenter.x, self.petCenter.y + yOffset);
+    self.petView.transform = CGAffineTransformScale(
+        CGAffineTransformMakeRotation(rotation),
+        self.facing * size * (1.0 + squash),
+        size * (1.0 - squash));
+
+    // Bubble follows above the pet and fades out.
+    NSTimeInterval bubbleLeft = self.bubbleUntil - now;
+    if (bubbleLeft > 0) {
+        self.bubbleLabel.alpha = MIN(bubbleLeft / 0.3, 1.0);
+        self.bubbleLabel.center = CGPointMake(
+            MIN(MAX(self.petCenter.x, 34.0), CGRectGetWidth(bounds) - 34.0),
+            self.petCenter.y + yOffset - 34.0 * size - 14.0);
+    } else if (self.bubbleLabel.alpha != 0.0) {
+        self.bubbleLabel.alpha = 0.0;
+    }
+}
+
+@end
+
+static void DPPreferencesChanged(CFNotificationCenterRef center,
+                                 void *observer,
+                                 CFStringRef name,
+                                 const void *object,
+                                 CFDictionaryRef userInfo) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[DPManager sharedManager] applyPreferences];
+    });
+}
+
+#pragma mark - Optional guarded private hooks
+
+// These only nudge a visibility re-check when the home screen / lock screen
+// appears; the 2 Hz poll is the real mechanism. If the private classes do
+// not exist on this iOS build, nothing is hooked and polling still works.
+typedef void (*DPAppearIMP)(id, SEL, BOOL);
+static DPAppearIMP gDPOriginalIconControllerAppear = NULL;
+static DPAppearIMP gDPOriginalLockScreenAppear = NULL;
+
+static void DPVisibilityNudge(id self, SEL _cmd, BOOL animated, DPAppearIMP original) {
+    if (original) original(self, _cmd, animated);
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [[DPManager sharedManager] refreshVisibility];
+    });
+}
+
+static void DPIconControllerAppear(id self, SEL _cmd, BOOL animated) {
+    DPVisibilityNudge(self, _cmd, animated, gDPOriginalIconControllerAppear);
+}
+
+static void DPLockScreenAppear(id self, SEL _cmd, BOOL animated) {
+    DPVisibilityNudge(self, _cmd, animated, gDPOriginalLockScreenAppear);
+}
+
+static BOOL DPInstallHook(Class cls, SEL selector, IMP replacement, DPAppearIMP *original) {
+    if (!cls || !selector || !replacement || !original || *original) return NO;
+    Method method = class_getInstanceMethod(cls, selector);
+    if (!method) return NO;
+    *original = (DPAppearIMP)method_getImplementation(method);
+    const char *types = method_getTypeEncoding(method);
+    // Add an override on the private class itself when the method is
+    // inherited, so we never rewrite UIViewController's implementation.
+    if (!class_addMethod(cls, selector, replacement, types)) {
+        method_setImplementation(method, replacement);
+    }
+    return YES;
+}
+
+static void DPInstallHooks(void) {
+    SEL appear = NSSelectorFromString(@"viewDidAppear:");
+    DPInstallHook(NSClassFromString(@"SBIconController"), appear,
+                  (IMP)DPIconControllerAppear, &gDPOriginalIconControllerAppear);
+    DPInstallHook(NSClassFromString(@"SBLockScreenViewController"), appear,
+                  (IMP)DPLockScreenAppear, &gDPOriginalLockScreenAppear);
+}
+
+static void DPBoot(void) {
+    @autoreleasepool {
+
+        DPReloadPreferences();
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                        NULL,
+                                        DPPreferencesChanged,
+                                        (__bridge CFStringRef)kDPPreferencesNotification,
+                                        NULL,
+                                        CFNotificationSuspensionBehaviorDeliverImmediately);
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            DPInstallHooks();
+            [[DPManager sharedManager] start];
+            for (NSNumber *delay in @[@1.0, @3.0]) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                             (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    DPInstallHooks();
+                    [[DPManager sharedManager] refreshVisibility];
+                });
+            }
+        });
+    }
+
+}
+
+
+#pragma mark - NotifyPet 模块（并入灵动岛宠物）
+
+#import <Foundation/Foundation.h>
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
+#import <ImageIO/ImageIO.h>
+#import <math.h>
+
+// NotifyPet 通知叼信 0.1.0
+// SpringBoard only. Every private class hook is guarded: the class is looked
+// up by name at runtime, must exist and be a UIViewController subclass, and
+// the method must exist. If a class is absent on this iOS build, that hook
+// is simply not installed and the tweak stays silent (the settings-page test
+// button still works). Nothing here may crash SpringBoard.
+
+static NSString * const kNPPreferencesPath = @"/var/mobile/Library/Preferences/com.jiboteng.islandpika.plist";
+static NSString * const kNPPreferencesNotification = @"com.jiboteng.islandpika/preferences.changed";
+
+static NSString * const kNPPreferencesDomain = @"com.jiboteng.islandpika";
+
+// 设置 App 写的是 cfprefsd 里的域，plist 文件不一定马上落盘；两边合并读，
+// 以 cfprefsd 为准，文件当兜底。这样改完设置立刻生效，不会读不到值。
+static NSDictionary *NPMergedPreferences(void) {
+    NSMutableDictionary *merged = [NSMutableDictionary dictionary];
+    NSDictionary *filePrefs = [NSDictionary dictionaryWithContentsOfFile:kNPPreferencesPath];
+    if ([filePrefs isKindOfClass:[NSDictionary class]]) {
+        [merged addEntriesFromDictionary:filePrefs];
+    }
+    CFPropertyListRef copied = CFPreferencesCopyMultiple(
+        NULL,
+        (__bridge CFStringRef)kNPPreferencesDomain,
+        kCFPreferencesCurrentUser,
+        kCFPreferencesAnyHost);
+    if (copied) {
+        NSDictionary *live = (__bridge_transfer NSDictionary *)copied;
+        if ([live isKindOfClass:[NSDictionary class]]) {
+            [merged addEntriesFromDictionary:live];
+        }
+    }
+    return merged;
+}
+
+static NSString * const kNPTestNotification = @"com.jiboteng.islandpika/test";
+// Reuse the IslandPika custom pet image when the user has set one.
+static UIImage *gNPCustomImage = nil;
+static NSTimeInterval gNPCustomImageModifiedTime = 0;
+
+static NSString * const kNPCustomImagePaths[] = {
+    @"/var/mobile/Library/IslandPika/custom.png",
+    @"/var/mobile/Library/Preferences/IslandPika/custom.png",
+};
+static const int kNPCustomImagePathCount = 2;
+
+static NSString *NPExistingCustomImagePath(NSTimeInterval *outModified) {
+    NSFileManager *fm = [NSFileManager defaultManager];
+    for (int i = 0; i < kNPCustomImagePathCount; i++) {
+        NSDictionary *attributes = [fm attributesOfItemAtPath:kNPCustomImagePaths[i] error:nil];
+        NSTimeInterval modified = [attributes[NSFileModificationDate] timeIntervalSince1970];
+        if (modified > 0) {
+            if (outModified) *outModified = modified;
+            return kNPCustomImagePaths[i];
+        }
+    }
+    if (outModified) *outModified = 0;
+    return nil;
+}
+
+// 用 ImageIO 缩略图解码：用户塞多大的图，解码上限都只有 256px，
+// 不会在 SpringBoard 里整图解码把内存撑爆进安全模式。
+static UIImage *NPDecodeCustomImage(NSString *path) {
+    if (path.length == 0) return nil;
+    NSURL *url = [NSURL fileURLWithPath:path];
+    CGImageSourceRef source = CGImageSourceCreateWithURL((__bridge CFURLRef)url, NULL);
+    if (!source) return nil;
+    NSDictionary *options = @{
+        (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+        (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+        (id)kCGImageSourceThumbnailMaxPixelSize: @(256),
+        (id)kCGImageSourceShouldCacheImmediately: @YES,
+    };
+    CGImageRef thumbnail = CGImageSourceCreateThumbnailAtIndex(
+        source, 0, (__bridge CFDictionaryRef)options);
+    CFRelease(source);
+    if (!thumbnail) return nil;
+    UIImage *image = [UIImage imageWithCGImage:thumbnail
+                                         scale:2.0
+                                   orientation:UIImageOrientationUp];
+    CGImageRelease(thumbnail);
+    return image;
+}
+
+static void NPLoadCustomImageIfNeeded(BOOL force) {
+    NSTimeInterval modified = 0;
+    NSString *path = NPExistingCustomImagePath(&modified);
+    if (!force && modified == gNPCustomImageModifiedTime) return;
+    gNPCustomImageModifiedTime = modified;
+    UIImage *image = nil;
+    @try {
+        image = NPDecodeCustomImage(path);
+    } @catch (__unused NSException *exception) {
+        image = nil;
+    }
+    gNPCustomImage = image;
+}
+
+static BOOL gNPEnabled = NO;
+static CGFloat gNPSizeMultiplier = 1.0;
+static BOOL gNPEnterFromRight = NO;
+
+static void NPReloadPreferences(void) {
+    NSDictionary *prefs = NPMergedPreferences();
+    if (![prefs isKindOfClass:[NSDictionary class]]) {
+        gNPEnabled = NO;
+        gNPSizeMultiplier = 1.0;
+        gNPEnterFromRight = NO;
+        NPLoadCustomImageIfNeeded(YES);
+        return;
+    }
+    NSNumber *enabled = prefs[@"notifyPet"];
+    NSNumber *size = prefs[@"notifyPetSize"];
+    NSNumber *fromRight = prefs[@"notifyPetFromRight"];
+    gNPEnabled = enabled ? enabled.boolValue : NO;
+    gNPSizeMultiplier = size ? MIN(MAX(size.doubleValue, 0.50), 2.00) : 1.0;
+    gNPEnterFromRight = fromRight ? fromRight.boolValue : NO;
+    NPLoadCustomImageIfNeeded(YES);
+}
+
+static void NPTriggerRun(BOOL isTest);
+static void NPCancelRun(void);
+
+static void NPPreferencesChanged(CFNotificationCenterRef center,
+                                 void *observer,
+                                 CFStringRef name,
+                                 const void *object,
+                                 CFDictionaryRef userInfo) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NPReloadPreferences();
+        if (!gNPEnabled) NPCancelRun();
+    });
+}
+
+static void NPTestRequested(CFNotificationCenterRef center,
+                            void *observer,
+                            CFStringRef name,
+                            const void *object,
+                            CFDictionaryRef userInfo) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        NPTriggerRun(YES);
+    });
+}
+
+#pragma mark - Pet drawing (adapted from IslandPika)
+
+static UIColor *NPColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+    return [UIColor colorWithRed:r green:g blue:b alpha:a];
+}
+
+static void NPDrawGradientEllipse(CGContextRef ctx, CGRect rect,
+                                  UIColor *light, UIColor *base, UIColor *dark) {
+    CGContextSaveGState(ctx);
+    CGContextAddEllipseInRect(ctx, rect);
+    CGContextClip(ctx);
+
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    NSArray *colors = @[(id)light.CGColor, (id)base.CGColor, (id)dark.CGColor];
+    CGFloat locations[] = {0.0, 0.55, 1.0};
+    CGGradientRef gradient = CGGradientCreateWithColors(colorSpace,
+                                                         (__bridge CFArrayRef)colors,
+                                                         locations);
+    CGPoint center = CGPointMake(CGRectGetMinX(rect) + CGRectGetWidth(rect) * 0.34,
+                                 CGRectGetMinY(rect) + CGRectGetHeight(rect) * 0.28);
+    CGFloat radius = MAX(CGRectGetWidth(rect), CGRectGetHeight(rect)) * 0.78;
+    CGContextDrawRadialGradient(ctx, gradient, center, 1.0, center, radius,
+                                kCGGradientDrawsAfterEndLocation);
+    CGGradientRelease(gradient);
+    CGColorSpaceRelease(colorSpace);
+    CGContextRestoreGState(ctx);
+
+    CGContextSaveGState(ctx);
+    CGContextSetStrokeColorWithColor(ctx, NPColor(0.72, 0.42, 0.03, 0.28).CGColor);
+    CGContextSetLineWidth(ctx, 0.7);
+    CGContextStrokeEllipseInRect(ctx, CGRectInset(rect, 0.35, 0.35));
+    CGContextRestoreGState(ctx);
+}
+
+static void NPDrawCapsule(CGContextRef ctx, CGPoint center, CGFloat length,
+                          CGFloat width, CGFloat angle, UIColor *fill) {
+    CGContextSaveGState(ctx);
+    CGContextTranslateCTM(ctx, center.x, center.y);
+    CGContextRotateCTM(ctx, angle);
+    CGRect rect = CGRectMake(-length / 2.0, -width / 2.0, length, width);
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect
+                                                    cornerRadius:width / 2.0];
+    [fill setFill];
+    [path fill];
+    [NPColor(0.45, 0.25, 0.02, 0.20) setStroke];
+    path.lineWidth = 0.6;
+    [path stroke];
+    CGContextRestoreGState(ctx);
+}
+
+static void NPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger count,
+                          UIColor *fill, UIColor *stroke) {
+    if (count < 3) return;
+    CGContextSaveGState(ctx);
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, points[0].x, points[0].y);
+    for (NSUInteger i = 1; i < count; i++) {
+        CGContextAddLineToPoint(ctx, points[i].x, points[i].y);
+    }
+    CGContextClosePath(ctx);
+    CGContextSetFillColorWithColor(ctx, fill.CGColor);
+    CGContextFillPath(ctx);
+
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, points[0].x, points[0].y);
+    for (NSUInteger i = 1; i < count; i++) {
+        CGContextAddLineToPoint(ctx, points[i].x, points[i].y);
+    }
+    CGContextClosePath(ctx);
+    CGContextSetStrokeColorWithColor(ctx, stroke.CGColor);
+    CGContextSetLineWidth(ctx, 0.7);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+}
+
+@interface NPPetView : UIView
+@property (nonatomic, assign) BOOL legPhase;
+@property (nonatomic, strong) UIImage *customImage;
+@end
+
+@implementation NPPetView
+
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
+        self.userInteractionEnabled = NO;
+        self.contentMode = UIViewContentModeRedraw;
+        self.layer.zPosition = 9999.0;
+    }
+    return self;
+}
+
+- (void)setLegPhase:(BOOL)legPhase {
+    if (_legPhase == legPhase) return;
+    _legPhase = legPhase;
+    [self setNeedsDisplay];
+}
+
+- (void)setCustomImage:(UIImage *)customImage {
+    if (_customImage == customImage) return;
+    _customImage = customImage;
+    [self setNeedsDisplay];
+}
+
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    if (!ctx) return;
+
+    CGContextTranslateCTM(ctx, CGRectGetMidX(rect), CGRectGetMidY(rect));
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextSetLineJoin(ctx, kCGLineJoinRound);
+
+    if (self.customImage) {
+        CGSize imageSize = self.customImage.size;
+        if (imageSize.width > 0 && imageSize.height > 0) {
+            CGFloat bob = self.legPhase ? -0.7 : 0.7;
+            CGContextTranslateCTM(ctx, 0, bob);
+            CGContextSaveGState(ctx);
+            CGContextSetFillColorWithColor(ctx, NPColor(0, 0, 0, 0.24).CGColor);
+            CGContextFillEllipseInRect(ctx, CGRectMake(-16, 13.5, 32, 5.5));
+            CGContextRestoreGState(ctx);
+
+            CGFloat scale = MIN(56.0 / imageSize.width, 40.0 / imageSize.height);
+            CGSize drawSize = CGSizeMake(imageSize.width * scale,
+                                         imageSize.height * scale);
+            CGRect drawRect = CGRectMake(-drawSize.width / 2.0,
+                                         -drawSize.height / 2.0,
+                                         drawSize.width,
+                                         drawSize.height);
+            CGContextSaveGState(ctx);
+            CGContextSetShadowWithColor(ctx, CGSizeMake(0, 1.5), 3.0,
+                                        NPColor(0, 0, 0, 0.28).CGColor);
+            [self.customImage drawInRect:drawRect];
+            CGContextRestoreGState(ctx);
+            return;
+        }
+    }
+
+    UIColor *lightYellow = NPColor(1.00, 0.96, 0.58, 1.0);
+    UIColor *yellow = NPColor(1.00, 0.82, 0.12, 1.0);
+    UIColor *darkYellow = NPColor(0.92, 0.62, 0.04, 1.0);
+    UIColor *farYellow = NPColor(0.88, 0.60, 0.05, 1.0);
+    UIColor *brown = NPColor(0.48, 0.27, 0.08, 1.0);
+    UIColor *black = NPColor(0.05, 0.04, 0.03, 1.0);
+    UIColor *red = NPColor(0.94, 0.12, 0.10, 1.0);
+
+    CGFloat swing = self.legPhase ? 0.48 : -0.48;
+    CGFloat bob = self.legPhase ? -0.7 : 0.7;
+    CGContextTranslateCTM(ctx, 0, bob);
+
+    // Soft contact shadow: this plus the radial gradients gives the small
+    // character a rounded, pseudo-3D look without a 3D engine in SpringBoard.
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, NPColor(0, 0, 0, 0.24).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(-17, 12.5, 34, 6));
+    CGContextRestoreGState(ctx);
+
+    // Lightning tail, behind the body and pointing backwards.
+    CGPoint tail[] = {
+        CGPointMake(-12, 1), CGPointMake(-24, -3), CGPointMake(-19, 3),
+        CGPointMake(-30, 0), CGPointMake(-23, 11), CGPointMake(-18, 6),
+        CGPointMake(-11, 9)
+    };
+    NPDrawPolygon(ctx, tail, 7, yellow, NPColor(0.55, 0.32, 0.02, 0.35));
+    CGPoint tailBase[] = {
+        CGPointMake(-14, 3), CGPointMake(-18, 6),
+        CGPointMake(-13, 10), CGPointMake(-10, 7)
+    };
+    NPDrawPolygon(ctx, tailBase, 4, brown, NPColor(0.30, 0.16, 0.03, 0.35));
+
+    // Far ear and far legs are darker for depth.
+    NPDrawCapsule(ctx, CGPointMake(5, -12), 24, 6.0, 0.62, farYellow);
+    NPDrawCapsule(ctx, CGPointMake(-2, -16.5), 9, 6.0, 0.62, black);
+    NPDrawCapsule(ctx, CGPointMake(10, 10), 13, 5.0, M_PI_2 - swing, farYellow);
+    NPDrawCapsule(ctx, CGPointMake(-11, 10), 13, 5.0, M_PI_2 + swing, farYellow);
+
+    // Body.
+    CGContextSaveGState(ctx);
+    CGContextSetShadowWithColor(ctx, CGSizeMake(1.5, 2.5), 3.0,
+                                NPColor(0, 0, 0, 0.28).CGColor);
+    NPDrawGradientEllipse(ctx, CGRectMake(-19, -9, 35, 21),
+                          lightYellow, yellow, darkYellow);
+    CGContextRestoreGState(ctx);
+
+    // Back stripes.
+    NPDrawCapsule(ctx, CGPointMake(-10, -6), 10, 3.0, 0.82, brown);
+    NPDrawCapsule(ctx, CGPointMake(-15, -2.5), 9, 3.0, 0.82, brown);
+
+    // Near ear.
+    NPDrawCapsule(ctx, CGPointMake(8, -11), 23, 6.4, 0.55, yellow);
+    NPDrawCapsule(ctx, CGPointMake(0.5, -15.5), 9, 6.4, 0.55, black);
+
+    // Head faces +x, which is rotated to the direction of travel.
+    NPDrawGradientEllipse(ctx, CGRectMake(3, -14, 23, 21),
+                          lightYellow, yellow, darkYellow);
+    NPDrawGradientEllipse(ctx, CGRectMake(15, -5, 13, 10),
+                          NPColor(1.0, 0.98, 0.72, 1.0),
+                          NPColor(1.0, 0.88, 0.28, 1.0),
+                          yellow);
+
+    // Red cheek, eye, nose and mouth.
+    NPDrawGradientEllipse(ctx, CGRectMake(16, -1, 8.5, 8.5),
+                          NPColor(1.0, 0.42, 0.34, 1.0), red,
+                          NPColor(0.72, 0.05, 0.05, 1.0));
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, black.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(16.5, -8.5, 4.6, 5.2));
+    CGContextSetFillColorWithColor(ctx, [UIColor whiteColor].CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(18.4, -7.8, 1.5, 1.5));
+    CGContextSetFillColorWithColor(ctx, black.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(26.2, -4.2, 2.2, 1.6));
+    CGContextSetStrokeColorWithColor(ctx, black.CGColor);
+    CGContextSetLineWidth(ctx, 0.9);
+    CGContextBeginPath(ctx);
+    CGContextAddArc(ctx, 24.5, -1.2, 2.4, 0.15, M_PI * 0.82, NO);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+
+    // Near arm and legs. The feet end near local y = +17; the manager places
+    // that line on, or just inside, the island border.
+    NPDrawCapsule(ctx, CGPointMake(7, 5), 11, 4.2, M_PI_2 - swing * 0.55, yellow);
+    NPDrawCapsule(ctx, CGPointMake(12, 11), 14, 5.4, M_PI_2 + swing, yellow);
+    NPDrawCapsule(ctx, CGPointMake(-9, 11), 14, 5.4, M_PI_2 - swing, yellow);
+}
+
+@end
+
+#pragma mark - Manager
+
+@interface NPManager : NSObject
+@property (nonatomic, strong) UIWindow *overlayWindow;
+@property (nonatomic, strong) UIView *containerView;   // pet + bubble, moves as one
+@property (nonatomic, strong) NPPetView *petView;
+@property (nonatomic, strong) UILabel *bubbleLabel;
+@property (nonatomic, strong) NSTimer *legTimer;
+@property (nonatomic, assign) BOOL animating;
+@property (nonatomic, assign) NSTimeInterval lastRunStart;
+@property (nonatomic, assign) NSUInteger generation;
++ (instancetype)sharedManager;
+- (void)triggerRun:(BOOL)isTest;
+- (void)cancelRun;
+@end
+
+@implementation NPManager
+
++ (instancetype)sharedManager {
+    static NPManager *manager;
+    static dispatch_once_t onceToken;
+    dispatch_once(&onceToken, ^{
+        manager = [[NPManager alloc] init];
+    });
+    return manager;
+}
+
+- (UIWindow *)ensureOverlayWindow {
+    if (self.overlayWindow) return self.overlayWindow;
+
+    CGRect bounds = [UIScreen mainScreen].bounds;
+    UIWindow *window = nil;
+    if (@available(iOS 13.0, *)) {
+        UIWindowScene *scene = [UIApplication sharedApplication].keyWindow.windowScene;
+        if (!scene) {
+            for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+                if ([candidate isKindOfClass:[UIWindowScene class]]) {
+                    scene = (UIWindowScene *)candidate;
+                    break;
+                }
+            }
+        }
+        if (scene) {
+            window = [[UIWindow alloc] initWithWindowScene:scene];
+            window.frame = bounds;
+        }
+    }
+    if (!window) {
+        window = [[UIWindow alloc] initWithFrame:bounds];
+    }
+
+    UIViewController *rootViewController = [[UIViewController alloc] init];
+    rootViewController.view.backgroundColor = [UIColor clearColor];
+    // Passthrough: the overlay must NEVER intercept notification taps.
+    rootViewController.view.userInteractionEnabled = NO;
+    window.rootViewController = rootViewController;
+    window.backgroundColor = [UIColor clearColor];
+    window.userInteractionEnabled = NO;
+    window.windowLevel = UIWindowLevelStatusBar + 500.0;
+    window.hidden = YES;
+    self.overlayWindow = window;
+
+    self.containerView = [[UIView alloc] initWithFrame:CGRectMake(0, 0, 180, 120)];
+    self.containerView.backgroundColor = [UIColor clearColor];
+    self.containerView.userInteractionEnabled = NO;
+    [rootViewController.view addSubview:self.containerView];
+
+    self.petView = [[NPPetView alloc] initWithFrame:CGRectMake(0, 0, 64, 44)];
+    self.petView.center = CGPointMake(90, 88);
+    self.petView.userInteractionEnabled = NO;
+    [self.containerView addSubview:self.petView];
+
+    self.bubbleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+    self.bubbleLabel.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.95];
+    self.bubbleLabel.textColor = [UIColor blackColor];
+    self.bubbleLabel.font = [UIFont boldSystemFontOfSize:15.0];
+    self.bubbleLabel.textAlignment = NSTextAlignmentCenter;
+    self.bubbleLabel.layer.cornerRadius = 13.0;
+    self.bubbleLabel.layer.masksToBounds = YES;
+    self.bubbleLabel.layer.borderColor =
+        [UIColor colorWithWhite:0.0 alpha:0.12].CGColor;
+    self.bubbleLabel.layer.borderWidth = 0.5;
+    self.bubbleLabel.userInteractionEnabled = NO;
+    [self.containerView addSubview:self.bubbleLabel];
+
+    return window;
+}
+
+- (void)setBubbleText:(NSString *)text {
+    self.bubbleLabel.text = text;
+    CGSize fit = [self.bubbleLabel sizeThatFits:CGSizeMake(170, 40)];
+    CGFloat width = MIN(MAX(fit.width + 22.0, 44.0), 178.0);
+    CGFloat height = MAX(fit.height + 10.0, 28.0);
+    self.bubbleLabel.frame = CGRectMake((180.0 - width) / 2.0, 6.0, width, height);
+}
+
+- (void)startLegTimer {
+    [self.legTimer invalidate];
+    __weak NPManager *weakSelf = self;
+    self.legTimer = [NSTimer scheduledTimerWithTimeInterval:0.12
+                                                      repeats:YES
+                                                        block:^(NSTimer *timer) {
+        NPManager *strongSelf = weakSelf;
+        if (!strongSelf) return;
+        strongSelf.petView.legPhase = !strongSelf.petView.legPhase;
+    }];
+}
+
+- (void)finishRun:(NSUInteger)generation {
+    if (generation != self.generation) return;
+    [self.legTimer invalidate];
+    self.legTimer = nil;
+    self.animating = NO;
+    [self.containerView.layer removeAllAnimations];
+    self.overlayWindow.hidden = YES;
+}
+
+- (void)cancelRun {
+    self.generation++;
+    [self.legTimer invalidate];
+    self.legTimer = nil;
+    self.animating = NO;
+    [self.containerView.layer removeAllAnimations];
+    self.overlayWindow.hidden = YES;
+}
+
+- (void)triggerRun:(BOOL)isTest {
+    if (![NSThread isMainThread]) {
+        dispatch_async(dispatch_get_main_queue(), ^{ [self triggerRun:isTest]; });
+        return;
+    }
+    if (!gNPEnabled || self.animating) return;
+
+    // Debounce: one notification = one run. Banner view controllers can
+    // appear several times for a single notification (will/did appear,
+    // multiple candidate classes, list cells), so ignore repeats for ~4s.
+    // The settings test button bypasses the cooldown, not the master switch.
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (!isTest && now - self.lastRunStart < 4.0) return;
+    self.lastRunStart = now;
+
+    @try {
+        [self runAnimation];
+    } @catch (__unused NSException *exception) {
+        // Never take SpringBoard down over a pet animation.
+        [self cancelRun];
+    }
+}
+
+- (void)runAnimation {
+    NPLoadCustomImageIfNeeded(NO);
+    UIWindow *window = [self ensureOverlayWindow];
+    CGRect bounds = [UIScreen mainScreen].bounds;
+    window.frame = bounds;
+    window.hidden = NO;
+
+    self.animating = YES;
+    NSUInteger generation = ++self.generation;
+
+    BOOL fromRight = gNPEnterFromRight;
+    CGFloat scale = gNPSizeMultiplier;
+    // Drawn pet faces +x. Entering from the right means running leftwards,
+    // so flip only the pet view; the bubble stays readable.
+    self.petView.customImage = gNPCustomImage;
+    self.petView.transform = CGAffineTransformMakeScale(fromRight ? -scale : scale,
+                                                        scale);
+    [self setBubbleText:@"✉️"];
+
+    // Near the top, below the island / banner area.
+    CGFloat centerY = 122.0;
+    CGFloat offscreen = 110.0;
+    CGFloat startX = fromRight ? CGRectGetWidth(bounds) + offscreen : -offscreen;
+    CGFloat stopX = CGRectGetMidX(bounds);
+    CGFloat endX = fromRight ? -offscreen : CGRectGetWidth(bounds) + offscreen;
+
+    [self.containerView.layer removeAllAnimations];
+    self.containerView.transform = CGAffineTransformIdentity;
+    self.containerView.center = CGPointMake(startX, centerY);
+    [self startLegTimer];
+
+    // Gentle bob for the whole run; transform is independent of center.
+    [UIView animateWithDuration:0.28
+                          delay:0
+                        options:UIViewAnimationOptionAutoreverse |
+                                UIViewAnimationOptionRepeat |
+                                UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        self.containerView.transform = CGAffineTransformMakeTranslation(0, -6.0);
+    } completion:nil];
+
+    __weak NPManager *weakSelf = self;
+    // 1) Run in carrying the envelope.
+    [UIView animateWithDuration:0.9
+                          delay:0
+                        options:UIViewAnimationOptionCurveEaseOut |
+                                UIViewAnimationOptionAllowUserInteraction
+                     animations:^{
+        self.containerView.center = CGPointMake(stopX, centerY);
+    } completion:^(BOOL finished) {
+        NPManager *strongSelf = weakSelf;
+        if (!strongSelf || generation != strongSelf.generation) return;
+        if (!finished) { [strongSelf finishRun:generation]; return; }
+
+        // 2) Pause ~2.5s, bobbing, with the message bubble.
+        [strongSelf setBubbleText:@"有新消息！"];
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                     (int64_t)(2.5 * NSEC_PER_SEC)),
+                       dispatch_get_main_queue(), ^{
+            if (generation != strongSelf.generation) return;
+            // 3) Run off the opposite edge.
+            [UIView animateWithDuration:0.9
+                                  delay:0
+                                options:UIViewAnimationOptionCurveEaseIn |
+                                        UIViewAnimationOptionAllowUserInteraction
+                             animations:^{
+                strongSelf.containerView.center = CGPointMake(endX, centerY);
+            } completion:^(BOOL finished2) {
+                [strongSelf finishRun:generation];
+            }];
+        });
+    }];
+}
+
+@end
+
+static void NPTriggerRun(BOOL isTest) {
+    [[NPManager sharedManager] triggerRun:isTest];
+}
+
+static void NPCancelRun(void) {
+    [[NPManager sharedManager] cancelRun];
+}
+
+#pragma mark - Guarded private-class hooks
+//
+// Only viewWillAppear:/viewDidAppear: are hooked, whose signature
+// (void, BOOL) is known from UIViewController. Guessed private selectors
+// with unknown arguments are deliberately NOT hooked: calling such an
+// original with the wrong arguments could crash SpringBoard.
+//
+// Candidate classes (all looked up by name; missing = silently skipped):
+//   NCNotificationShortLookViewController - iOS 16 banner short-look content
+//   NCNotificationBannerViewController    - possible banner container name
+//   SBNotificationBannerViewController    - possible SpringBoard-side name
+//   NCNotificationListViewController      - notification list / cover sheet
+// The exact banner class on iOS 16.5 needs on-device verification; the
+// settings test button verifies the animation independently of these hooks.
+
+typedef void (*NPVoidBoolIMP)(id, SEL, BOOL);
+
+#define NP_MAX_HOOKS 8
+static NPVoidBoolIMP gNPOriginals[NP_MAX_HOOKS];
+static NSUInteger gNPHookCount = 0;
+static NSMutableSet<NSString *> *gNPInstalledHookKeys = nil;
+static NSMutableArray<Class> *gNPInstalledClassesWill = nil;
+static NSMutableArray<Class> *gNPInstalledClassesDid = nil;
+
+#define NP_HOOK_TRAMPOLINE(N)                                                  \
+    static void NPHookTrampoline##N(id self, SEL _cmd, BOOL animated) {        \
+        if (gNPOriginals[N]) gNPOriginals[N](self, _cmd, animated);            \
+        NPTriggerRun(NO);                                                      \
+    }
+NP_HOOK_TRAMPOLINE(0)
+NP_HOOK_TRAMPOLINE(1)
+NP_HOOK_TRAMPOLINE(2)
+NP_HOOK_TRAMPOLINE(3)
+NP_HOOK_TRAMPOLINE(4)
+NP_HOOK_TRAMPOLINE(5)
+NP_HOOK_TRAMPOLINE(6)
+NP_HOOK_TRAMPOLINE(7)
+
+static IMP NPTrampolineForSlot(NSUInteger slot) {
+    switch (slot) {
+        case 0: return (IMP)NPHookTrampoline0;
+        case 1: return (IMP)NPHookTrampoline1;
+        case 2: return (IMP)NPHookTrampoline2;
+        case 3: return (IMP)NPHookTrampoline3;
+        case 4: return (IMP)NPHookTrampoline4;
+        case 5: return (IMP)NPHookTrampoline5;
+        case 6: return (IMP)NPHookTrampoline6;
+        case 7: return (IMP)NPHookTrampoline7;
+        default: return NULL;
+    }
+}
+
+// Same inherited-method handling as IslandPika's IPInstallHook: if the class
+// inherits the method, add an override to that class only instead of
+// replacing the inherited Method (which would alter the superclass).
+static BOOL NPInstallHook(Class cls, SEL selector) {
+    if (!cls || !selector || gNPHookCount >= NP_MAX_HOOKS) return NO;
+    if (![cls isSubclassOfClass:[UIViewController class]]) return NO;
+
+    NSString *key = [NSString stringWithFormat:@"%@/%@",
+                     NSStringFromClass(cls), NSStringFromSelector(selector)];
+    if ([gNPInstalledHookKeys containsObject:key]) return NO;
+
+    // If a superclass/subclass already carries our override for this
+    // selector, hooking both could chain into our own trampoline. The
+    // already-installed hook will fire for this class too, so skip.
+    BOOL isWill = selector == @selector(viewWillAppear:);
+    NSMutableArray<Class> *installed = isWill ? gNPInstalledClassesWill
+                                              : gNPInstalledClassesDid;
+    for (Class other in installed) {
+        if ([cls isSubclassOfClass:other] || [other isSubclassOfClass:cls]) {
+            [gNPInstalledHookKeys addObject:key];
+            return NO;
+        }
+    }
+
+    Method method = class_getInstanceMethod(cls, selector);
+    if (!method) return NO;
+
+    NSUInteger slot = gNPHookCount;
+    IMP replacement = NPTrampolineForSlot(slot);
+    if (!replacement) return NO;
+    gNPOriginals[slot] = (NPVoidBoolIMP)method_getImplementation(method);
+    const char *types = method_getTypeEncoding(method);
+    if (!class_addMethod(cls, selector, replacement, types)) {
+        method_setImplementation(method, replacement);
+    }
+    gNPHookCount++;
+    [gNPInstalledHookKeys addObject:key];
+    [installed addObject:cls];
+    return YES;
+}
+
+static void NPInstallHooks(void) {
+    if (!gNPInstalledHookKeys) {
+        gNPInstalledHookKeys = [NSMutableSet set];
+        gNPInstalledClassesWill = [NSMutableArray array];
+        gNPInstalledClassesDid = [NSMutableArray array];
+    }
+    NSArray<NSString *> *candidates = @[
+        @"NCNotificationShortLookViewController",
+        @"NCNotificationBannerViewController",
+        @"SBNotificationBannerViewController",
+        @"NCNotificationListViewController",
+    ];
+    for (NSString *name in candidates) {
+        Class cls = NSClassFromString(name);
+        if (!cls) continue;  // absent on this iOS build: silently off
+        NPInstallHook(cls, @selector(viewWillAppear:));
+        NPInstallHook(cls, @selector(viewDidAppear:));
+    }
+}
+
+static void NPBoot(void) {
+    @autoreleasepool {
+
+        NPReloadPreferences();
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                        NULL,
+                                        NPPreferencesChanged,
+                                        (__bridge CFStringRef)kNPPreferencesNotification,
+                                        NULL,
+                                        CFNotificationSuspensionBehaviorDeliverImmediately);
+        CFNotificationCenterAddObserver(CFNotificationCenterGetDarwinNotifyCenter(),
+                                        NULL,
+                                        NPTestRequested,
+                                        (__bridge CFStringRef)kNPTestNotification,
+                                        NULL,
+                                        CFNotificationSuspensionBehaviorDeliverImmediately);
+
+        dispatch_async(dispatch_get_main_queue(), ^{
+            NPInstallHooks();
+            // Notification classes may load a little after SpringBoard
+            // starts, so retry briefly. Already-installed hooks are
+            // tracked and never installed twice.
+            for (NSNumber *delay in @[@0.5, @1.5, @3.0, @6.0]) {
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW,
+                                             (int64_t)(delay.doubleValue * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{
+                    NPInstallHooks();
+                });
+            }
+        });
+    }
+
+}
+
 %ctor {
     @autoreleasepool {
         NSString *bundleID = [NSBundle mainBundle].bundleIdentifier;
@@ -1440,6 +4755,12 @@ static void IPInstallHooks(void) {
         dispatch_async(dispatch_get_main_queue(), ^{
             IPInstallHooks();
             [[IPManager sharedManager] start];
+
+            // 并入的四个子模块
+            CPBoot();
+            IGBoot();
+            DPBoot();
+            NPBoot();
 
             // Private classes and the aperture window can appear a little
             // after SpringBoard starts, so retry briefly without polling

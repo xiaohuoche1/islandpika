@@ -7,7 +7,7 @@
 
 static NSString * const kIPDomain = @"com.jiboteng.islandpika";
 static NSString * const kIPNotification = @"com.jiboteng.islandpika/preferences.changed";
-static NSString * const kIPVersion = @"1.4.0";
+static NSString * const kIPVersion = @"1.5.0";
 static NSString * const kIPSeenVersionKey = @"seenVersion";
 static NSString * const kIPRepoURLString = @"https://xiaohuoche1.github.io/jibo-repo/";
 
@@ -49,6 +49,14 @@ static const int kIPCustomImageDirectoryCount = 2;
 }
 
 - (NSArray<NSString *> *)changelogForVersion:(NSString *)version {
+    if ([version isEqualToString:@"1.5.0"]) {
+        return @[ @"四个新玩法做进这一个插件里，开关都在本页：锁屏充电宠物、灵动岛律动边框、桌面乱跑宠物、通知叼信",
+                  @"锁屏充电宠物：插线从锁屏底部游上来，头顶显示电量，拔线跑走",
+                  @"灵动岛律动边框：放音乐时沿岛边框流光 + 波形条，暂停自动熄灭",
+                  @"桌面乱跑宠物：桌面随机走动、点它跳、拖它跟手，其他区域触摸穿透",
+                  @"通知叼信：来通知时叼着信封跑一趟，不挡通知点击",
+                  @"互动组：点一下跳、连点两下冲刺、长按停住；充电睡觉、低电量走慢、音乐加速、通知探头" ];
+    }
     if ([version isEqualToString:@"1.4.0"]) {
         return @[ @"宠物能点了：点一下跳一下，连点两下加速冲刺，长按让它停一会儿",
                   @"插上充电线，宠物会跑到岛下面睡觉，头顶冒 Zzz",
