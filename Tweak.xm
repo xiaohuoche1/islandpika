@@ -4781,8 +4781,8 @@ static void NPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger co
                                                         scale);
     [self setBubbleText:@"✉️"];
 
-    // Near the top, below the island / banner area.
-    CGFloat centerY = 122.0;
+    // 压到灵动岛通知横幅下面一点，别挡住刚弹出来的通知
+    CGFloat centerY = 142.0;
     CGFloat offscreen = 110.0;
     CGFloat startX = fromRight ? CGRectGetWidth(bounds) + offscreen : -offscreen;
     CGFloat stopX = CGRectGetMidX(bounds);
