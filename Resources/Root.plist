@@ -11,6 +11,8 @@
 			<string>皮卡丘</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>default</key>
@@ -21,8 +23,6 @@
 			<string>enabled</string>
 			<key>label</key>
 			<string>上岛奔跑</string>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -32,24 +32,15 @@
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSLinkCell</string>
-			<key>detail</key>
-			<string>PSListItemsController</string>
+			<string>PSSelectCell</string>
+			<key>default</key>
+			<integer>1</integer>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
-			<string>lapsPerSecond</string>
+			<string>speedLevel</string>
 			<key>label</key>
 			<string>跑步快慢</string>
-			<key>default</key>
-			<integer>1</integer>
-			<key>values</key>
-			<array>
-				<real>0.12</real>
-				<real>0.30</real>
-				<real>0.50</real>
-				<real>0.75</real>
-			</array>
 			<key>titles</key>
 			<array>
 				<string>慢悠悠</string>
@@ -57,33 +48,38 @@
 				<string>快跑</string>
 				<string>闪电冲刺</string>
 			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
+			</array>
 		</dict>
 		<dict>
 			<key>cell</key>
-			<string>PSLinkCell</string>
-			<key>detail</key>
-			<string>PSListItemsController</string>
+			<string>PSSelectCell</string>
+			<key>default</key>
+			<integer>1</integer>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
-			<string>sizeMultiplier</string>
+			<string>sizeLevel</string>
 			<key>label</key>
 			<string>皮卡丘大小</string>
-			<key>default</key>
-			<integer>1</integer>
-			<key>values</key>
-			<array>
-				<real>0.60</real>
-				<real>1.00</real>
-				<real>1.30</real>
-				<real>1.50</real>
-			</array>
 			<key>titles</key>
 			<array>
 				<string>小</string>
 				<string>正常</string>
 				<string>大</string>
 				<string>特大</string>
+			</array>
+			<key>values</key>
+			<array>
+				<integer>0</integer>
+				<integer>1</integer>
+				<integer>2</integer>
+				<integer>3</integer>
 			</array>
 		</dict>
 	</array>

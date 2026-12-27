@@ -20,15 +20,27 @@ static NSUserDefaults *IPDefaults(void) {
     return defaults;
 }
 
+static CGFloat IPSpeedForLevel(NSInteger level) {
+    static const CGFloat values[4] = {0.12, 0.30, 0.50, 0.75};
+    if (level < 0 || level > 3) return 0.30;
+    return values[level];
+}
+
+static CGFloat IPSizeForLevel(NSInteger level) {
+    static const CGFloat values[4] = {0.60, 1.00, 1.30, 1.50};
+    if (level < 0 || level > 3) return 1.00;
+    return values[level];
+}
+
 static void IPReloadPreferences(void) {
     NSUserDefaults *defaults = IPDefaults();
     NSNumber *enabled = [defaults objectForKey:@"enabled"];
-    NSNumber *speed = [defaults objectForKey:@"lapsPerSecond"];
-    NSNumber *size = [defaults objectForKey:@"sizeMultiplier"];
+    NSNumber *speed = [defaults objectForKey:@"speedLevel"];
+    NSNumber *size = [defaults objectForKey:@"sizeLevel"];
 
     gIPEnabled = enabled ? enabled.boolValue : YES;
-    gIPLapsPerSecond = speed ? MIN(MAX(speed.doubleValue, 0.05), 0.80) : 0.30;
-    gIPSizeMultiplier = size ? MIN(MAX(size.doubleValue, 0.60), 1.50) : 1.0;
+    gIPLapsPerSecond = IPSpeedForLevel(speed ? speed.integerValue : 1);
+    gIPSizeMultiplier = IPSizeForLevel(size ? size.integerValue : 1);
 }
 
 static void IPPreferencesChanged(CFNotificationCenterRef center,
