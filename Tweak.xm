@@ -32,6 +32,8 @@ static NSString *IPExistingCustomImagePath(NSTimeInterval *outModified) {
     return nil;
 }
 
+static void IPDismissUpdateNotice(void);
+
 static void IPLoadCustomImageIfNeeded(BOOL force) {
     NSTimeInterval modified = 0;
     NSString *path = IPExistingCustomImagePath(&modified);
@@ -538,6 +540,10 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
     }
 }
 
+- (void)dismissNoticeTap:(UITapGestureRecognizer *)gesture {
+    IPDismissUpdateNotice();
+}
+
 - (void)scanTimerFired:(NSTimer *)timer {
     IPReloadPreferences();
     // A light periodic scan copes with the aperture hierarchy being rebuilt
@@ -861,6 +867,155 @@ static void IPInstallHooks(void) {
                   &gIPOriginalApertureVCLayout);
 }
 
+
+#pragma mark - 更新提示
+
+static NSString * const kIPVersion = @"1.2.0";
+static NSString * const kIPSeenVersionPath =
+    @"/var/mobile/Library/Preferences/com.jiboteng.islandpika.seenversion";
+static UIWindow *gIPNoticeWindow = nil;
+
+static NSArray<NSString *> *IPChangelogForVersion(NSString *version) {
+    if ([version isEqualToString:@"1.2.0"]) {
+        return @[ @"设置里的开关、速度、大小现在改完立刻生效，关掉就马上隐藏",
+                  @"换了新图标：灵动岛 + 宠物猫头",
+                  @"从相册选图的保存方式更稳，选完会提示成功" ];
+    }
+    if ([version isEqualToString:@"1.1.0"]) {
+        return @[ @"可以换成自己相册里的宠物图片",
+                  @"速度、大小改成滑杆无级调节" ];
+    }
+    return @[ @"修复与优化若干细节" ];
+}
+
+static void IPDismissUpdateNotice(void) {
+    UIWindow *window = gIPNoticeWindow;
+    if (!window) return;
+    gIPNoticeWindow = nil;
+    [UIView animateWithDuration:0.22 animations:^{
+        window.alpha = 0.0;
+    } completion:^(BOOL finished) {
+        window.hidden = YES;
+        window.rootViewController = nil;
+    }];
+}
+
+static void IPShowUpdateNotice(NSString *version) {
+    if (gIPNoticeWindow) return;
+
+    UIWindow *window = nil;
+    CGRect bounds = [UIScreen mainScreen].bounds;
+    if (@available(iOS 13.0, *)) {
+        UIWindowScene *scene = nil;
+        for (UIScene *candidate in [UIApplication sharedApplication].connectedScenes) {
+            if (![candidate isKindOfClass:[UIWindowScene class]]) continue;
+            if (candidate.activationState == UISceneActivationStateForegroundActive) {
+                scene = (UIWindowScene *)candidate;
+                break;
+            }
+            if (!scene) scene = (UIWindowScene *)candidate;
+        }
+        if (scene) window = [[UIWindow alloc] initWithWindowScene:scene];
+    }
+    if (!window) window = [[UIWindow alloc] initWithFrame:bounds];
+
+    window.frame = bounds;
+    window.windowLevel = UIWindowLevelStatusBar + 300.0;
+    window.backgroundColor = [UIColor clearColor];
+    window.rootViewController = [[UIViewController alloc] init];
+    window.rootViewController.view.backgroundColor = [UIColor clearColor];
+    window.hidden = NO;
+    window.alpha = 0.0;
+    gIPNoticeWindow = window;
+
+    UIView *host = window.rootViewController.view;
+
+    UIVisualEffectView *card = [[UIVisualEffectView alloc]
+        initWithEffect:[UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial]];
+    card.layer.cornerRadius = 18.0;
+    card.layer.cornerCurve = kCACornerCurveContinuous;
+    card.layer.masksToBounds = YES;
+    card.translatesAutoresizingMaskIntoConstraints = NO;
+    [host addSubview:card];
+
+    UILabel *title = [[UILabel alloc] init];
+    title.text = [NSString stringWithFormat:@"灵动岛宠物 %@ 已更新", version];
+    title.font = [UIFont boldSystemFontOfSize:16.0];
+    title.textAlignment = NSTextAlignmentCenter;
+    title.numberOfLines = 0;
+
+    NSMutableParagraphStyle *paragraph = [[NSMutableParagraphStyle alloc] init];
+    paragraph.lineSpacing = 4.0;
+    NSArray<NSString *> *lines = IPChangelogForVersion(version);
+    NSMutableString *bodyText = [NSMutableString string];
+    for (NSString *line in lines) {
+        if (bodyText.length > 0) [bodyText appendString:@"\n"];
+        [bodyText appendFormat:@"· %@", line];
+    }
+    UILabel *body = [[UILabel alloc] init];
+    body.attributedText = [[NSAttributedString alloc]
+        initWithString:bodyText
+            attributes:@{ NSFontAttributeName: [UIFont systemFontOfSize:13.0],
+                          NSForegroundColorAttributeName: [UIColor secondaryLabelColor],
+                          NSParagraphStyleAttributeName: paragraph }];
+    body.numberOfLines = 0;
+
+    UILabel *hint = [[UILabel alloc] init];
+    hint.text = @"点一下关闭";
+    hint.font = [UIFont systemFontOfSize:11.0];
+    hint.textColor = [UIColor tertiaryLabelColor];
+    hint.textAlignment = NSTextAlignmentCenter;
+
+    UIStackView *stack = [[UIStackView alloc] initWithArrangedSubviews:@[title, body, hint]];
+    stack.axis = UILayoutConstraintAxisVertical;
+    stack.spacing = 8.0;
+    stack.alignment = UIStackViewAlignmentFill;
+    stack.translatesAutoresizingMaskIntoConstraints = NO;
+    [card.contentView addSubview:stack];
+
+    [NSLayoutConstraint activateConstraints:@[
+        [card.centerXAnchor constraintEqualToAnchor:host.centerXAnchor],
+        [card.topAnchor constraintEqualToAnchor:host.topAnchor constant:bounds.size.height * 0.26],
+        [card.widthAnchor constraintEqualToConstant:300.0],
+
+        [stack.topAnchor constraintEqualToAnchor:card.contentView.topAnchor constant:18.0],
+        [stack.leadingAnchor constraintEqualToAnchor:card.contentView.leadingAnchor constant:18.0],
+        [stack.trailingAnchor constraintEqualToAnchor:card.contentView.trailingAnchor constant:-18.0],
+        [stack.bottomAnchor constraintEqualToAnchor:card.contentView.bottomAnchor constant:-16.0],
+    ]];
+
+    [card addGestureRecognizer:[[UITapGestureRecognizer alloc]
+        initWithTarget:[IPManager sharedManager] action:@selector(dismissNoticeTap:)]];
+
+    [UIView animateWithDuration:0.28 animations:^{
+        window.alpha = 1.0;
+    }];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(7.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        IPDismissUpdateNotice();
+    });
+}
+
+static void IPShowUpdateNoticeIfNeeded(void) {
+    NSString *seen = [NSString stringWithContentsOfFile:kIPSeenVersionPath
+                                               encoding:NSUTF8StringEncoding
+                                                  error:NULL];
+    seen = [seen stringByTrimmingCharactersInSet:
+            [NSCharacterSet whitespaceAndNewlineCharacterSet]];
+    if ([seen isEqualToString:kIPVersion]) return;
+
+    [kIPVersion writeToFile:kIPSeenVersionPath
+                 atomically:YES
+                   encoding:NSUTF8StringEncoding
+                      error:NULL];
+
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(3.0 * NSEC_PER_SEC)),
+                   dispatch_get_main_queue(), ^{
+        IPShowUpdateNotice(kIPVersion);
+    });
+}
+
 %ctor {
     @autoreleasepool {
         NSString *bundleID = [NSBundle mainBundle].bundleIdentifier;
@@ -877,6 +1032,7 @@ static void IPInstallHooks(void) {
         dispatch_async(dispatch_get_main_queue(), ^{
             IPInstallHooks();
             [[IPManager sharedManager] start];
+            IPShowUpdateNoticeIfNeeded();
 
             // Private classes and the aperture window can appear a little
             // after SpringBoard starts, so retry briefly without polling
