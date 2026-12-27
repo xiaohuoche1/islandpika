@@ -111,6 +111,9 @@ static void IPReloadPreferences(void) {
     NSNumber *chargingSleep = IPPrefValue(@"chargingSleep");
     NSNumber *musicBoost = IPPrefValue(@"musicBoost");
     NSNumber *notificationPeek = IPPrefValue(@"notificationPeek");
+    NSNumber *avoidLandscape = IPPrefValue(@"avoidLandscape");
+    NSNumber *avoidGame = IPPrefValue(@"avoidGame");
+    NSNumber *recoveryMode = IPPrefValue(@"recoveryMode");
 
     gIPEnabled = [enabled isKindOfClass:[NSNumber class]] ? enabled.boolValue : YES;
     gIPPikachu = [pikachu isKindOfClass:[NSNumber class]] ? pikachu.boolValue : YES;
@@ -131,6 +134,12 @@ static void IPReloadPreferences(void) {
         ? musicBoost.boolValue : YES;
     gIPNotificationPeek = [notificationPeek isKindOfClass:[NSNumber class]]
         ? notificationPeek.boolValue : YES;
+    gIPAvoidLandscape = [avoidLandscape isKindOfClass:[NSNumber class]]
+        ? avoidLandscape.boolValue : YES;
+    gIPAvoidGame = [avoidGame isKindOfClass:[NSNumber class]]
+        ? avoidGame.boolValue : YES;
+    gIPRecoveryMode = [recoveryMode isKindOfClass:[NSNumber class]]
+        ? recoveryMode.boolValue : NO;
     IPLoadCustomImageIfNeeded(NO);
 }
 
@@ -142,6 +151,158 @@ static void IPPreferencesChanged(CFNotificationCenterRef center,
     dispatch_async(dispatch_get_main_queue(), ^{
         IPReloadPreferences();
     });
+}
+
+#pragma mark - 自动规避（横屏 / 游戏）与恢复模式
+
+static BOOL gIPAvoidLandscape = YES;
+static BOOL gIPAvoidGame = YES;
+static BOOL gIPRecoveryMode = NO;
+
+typedef id (*IPAnyIMP)(id, SEL);
+typedef BOOL (*IPFlagIMP)(id, SEL);
+
+static id IPAnyCall(id target, SEL selector) {
+    if (!target || !selector) return nil;
+    @try {
+        if (![target respondsToSelector:selector]) return nil;
+        IPAnyIMP imp = (IPAnyIMP)[target methodForSelector:selector];
+        return imp ? imp(target, selector) : nil;
+    } @catch (__unused NSException *exception) {
+        return nil;
+    }
+}
+
+static BOOL IPAnyBool(id target, SEL selector, BOOL *outValue) {
+    if (!target || !selector) return NO;
+    @try {
+        if (![target respondsToSelector:selector]) return NO;
+        IPFlagIMP imp = (IPFlagIMP)[target methodForSelector:selector];
+        if (!imp) return NO;
+        if (outValue) *outValue = imp(target, selector) ? YES : NO;
+        return YES;
+    } @catch (__unused NSException *exception) {
+        return NO;
+    }
+}
+
+// 只有 SpringBoard 这一个进程写这几个键，走 cfprefsd 就够，不用再读 plist 兜底
+static void IPWritePref(NSString *key, id value) {
+    if (!key) return;
+    CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                             (__bridge CFPropertyListRef)value,
+                             (__bridge CFStringRef)kIPPreferencesDomain);
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kIPPreferencesDomain);
+}
+
+// 横屏：主屏宽 > 高。SpringBoard 的 bounds 会随方向交换，比读状态栏方向更稳，
+// 而且相机、视频、游戏这些横屏场景天然都命中。
+static BOOL IPIsLandscape(void) {
+    CGRect bounds = [UIScreen mainScreen].bounds;
+    return CGRectGetWidth(bounds) > CGRectGetHeight(bounds) + 1.0;
+}
+
+static BOOL IPBundleIDLooksLikeGame(NSString *bundleID) {
+    if (![bundleID isKindOfClass:[NSString class]] || bundleID.length == 0) return NO;
+    static NSArray *prefixes = nil;
+    if (!prefixes) {
+        prefixes = @[ @"com.tencent.tmgp.", @"com.tencent.ig", @"com.miHoYo.", @"com.hoyoverse.",
+                      @"com.netease.", @"com.hypergryph.", @"com.bluepoch.", @"com.eyougame.",
+                      @"com.yostar.", @"com.bilibili.", @"com.garena.", @"com.roblox.",
+                      @"com.supercell.", @"com.mojang.", @"com.epicgames.", @"com.ea.",
+                      @"com.ubisoft.", @"com.gameloft.", @"com.king.", @"com.playrix.",
+                      @"com.outfit7.", @"com.miniclip.", @"com.wooga.", @"com.rovio.",
+                      @"com.kiloo.", @"com.lilith.", @"com.archosaur.", @"com.hermes.",
+                      @"com.tgc.", @"com.percent.", @"com.papegames.", @"com.megafun." ];
+    }
+    for (NSString *prefix in prefixes) {
+        if ([bundleID hasPrefix:prefix]) return YES;
+    }
+    NSString *lower = [bundleID lowercaseString];
+    if ([lower containsString:@".game"] || [lower containsString:@"tmgp"]) return YES;
+    return NO;
+}
+
+static BOOL IPAppDeclaresGameCategory(id app) {
+    id info = IPAnyCall(app, NSSelectorFromString(@"applicationInfo"));
+    id plist = IPAnyCall(info, NSSelectorFromString(@"infoPlist"));
+    if (![plist isKindOfClass:[NSDictionary class]]) {
+        plist = IPAnyCall(info, NSSelectorFromString(@"rawInfoPlist"));
+    }
+    if (![plist isKindOfClass:[NSDictionary class]]) return NO;
+    id category = ((NSDictionary *)plist)[@"LSApplicationCategoryType"];
+    return [category isKindOfClass:[NSString class]] &&
+           [category isEqualToString:@"public.app-category.games"];
+}
+
+// 前台 App 的 bundle id；同时判断它是不是游戏。桌面（SpringBoard 前台）返回 nil。
+// 结果缓存 1 秒，避免每帧都去遍历应用列表。
+static NSString *IPFrontmostApp(BOOL *outIsGame) {
+    static NSString *cachedID = nil;
+    static BOOL cachedIsGame = NO;
+    static NSTimeInterval cachedAt = 0;
+
+    NSTimeInterval now = [NSDate timeIntervalSinceReferenceDate];
+    if (now - cachedAt < 1.0 && cachedAt > 0) {
+        if (outIsGame) *outIsGame = cachedIsGame;
+        return cachedID;
+    }
+
+    NSString *result = nil;
+    BOOL isGame = NO;
+    @try {
+        Class controllerClass = NSClassFromString(@"SBApplicationController");
+        id controller = IPAnyCall(controllerClass, NSSelectorFromString(@"sharedInstance"));
+        NSArray *apps = IPAnyCall(controller, NSSelectorFromString(@"allApplications"));
+        if ([apps isKindOfClass:[NSArray class]]) {
+            for (id app in apps) {
+                id state = IPAnyCall(app, NSSelectorFromString(@"processState"));
+                BOOL foreground = NO;
+                if (!IPAnyBool(state, NSSelectorFromString(@"isForeground"), &foreground)) {
+                    IPAnyBool(state, NSSelectorFromString(@"foreground"), &foreground);
+                }
+                if (!foreground) continue;
+                id bundleID = IPAnyCall(app, NSSelectorFromString(@"bundleIdentifier"));
+                if (![bundleID isKindOfClass:[NSString class]] || [bundleID length] == 0) continue;
+                result = bundleID;
+                isGame = IPBundleIDLooksLikeGame(bundleID) || IPAppDeclaresGameCategory(app);
+                break;
+            }
+        }
+        if (!result) {
+            UIApplication *application = [UIApplication sharedApplication];
+            id front = IPAnyCall(application, NSSelectorFromString(@"_accessibilityFrontMostApplication"));
+            if (!front) front = IPAnyCall(application, NSSelectorFromString(@"frontmostApplication"));
+            id bundleID = IPAnyCall(front, NSSelectorFromString(@"bundleIdentifier"));
+            if ([bundleID isKindOfClass:[NSString class]] && [bundleID length] > 0) {
+                result = bundleID;
+                isGame = IPBundleIDLooksLikeGame(bundleID);
+            }
+        }
+    } @catch (__unused NSException *exception) {
+        result = nil;
+        isGame = NO;
+    }
+
+    cachedID = result;
+    cachedIsGame = isGame;
+    cachedAt = now;
+    if (outIsGame) *outIsGame = isGame;
+    return result;
+}
+
+// 所有宠物/边框/叼信的总闸：恢复模式一刀切，然后是横屏、游戏
+static BOOL IPShouldSuppress(void) {
+    if (gIPRecoveryMode) return YES;
+    if (gIPAvoidLandscape && IPIsLandscape()) return YES;
+    if (gIPAvoidGame) {
+        BOOL isGame = NO;
+        NSString *front = IPFrontmostApp(&isGame);
+        if (isGame) return YES;
+        // 前台是普通 App 时岛本身已经被盖住，宠物自然看不见；这里只管游戏
+        if (front.length == 0) return NO;
+    }
+    return NO;
 }
 
 #pragma mark - Pikachu drawing
@@ -633,9 +794,9 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
-        self.backgroundColor = [UIColor blackColor];
+        self.backgroundColor = [UIColor clearColor];
+        self.opaque = NO;
         self.userInteractionEnabled = NO;
-        self.layer.cornerCurve = kCACornerCurveContinuous;
         self.layer.shadowColor = [UIColor blackColor].CGColor;
         self.layer.shadowOpacity = 0.22;
         self.layer.shadowRadius = 5.0;
@@ -646,26 +807,79 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 
 - (void)layoutSubviews {
     [super layoutSubviews];
-    self.layer.cornerRadius = CGRectGetHeight(self.bounds) / 2.0;
+    CGRect bounds = self.bounds;
+    CGFloat width = CGRectGetWidth(bounds);
+    CGFloat height = CGRectGetHeight(bounds);
+    if (!isfinite(width) || !isfinite(height) || width < 2.0 || height < 2.0) {
+        self.layer.shadowPath = NULL;
+        return;
+    }
+    CGFloat radius = MIN(width, height) / 2.0;
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:bounds
+                                                       cornerRadius:radius];
+    self.layer.shadowPath = path.CGPath;
     [self setNeedsDisplay];
 }
 
 - (void)drawRect:(CGRect)rect {
     CGContextRef ctx = UIGraphicsGetCurrentContext();
     if (!ctx) return;
-    CGFloat radius = MIN(5.0, CGRectGetHeight(rect) * 0.14);
-    CGPoint lens = CGPointMake(CGRectGetMaxX(rect) - CGRectGetHeight(rect) * 0.52,
-                               CGRectGetMidY(rect));
-    CGContextSetFillColorWithColor(ctx, IPColor(0.05, 0.08, 0.14, 1.0).CGColor);
-    CGContextFillEllipseInRect(ctx, CGRectMake(lens.x - radius, lens.y - radius,
-                                               radius * 2.0, radius * 2.0));
-    CGContextSetFillColorWithColor(ctx, IPColor(0.25, 0.45, 0.75, 0.85).CGColor);
-    CGContextFillEllipseInRect(ctx, CGRectMake(lens.x - radius * 0.38,
-                                               lens.y - radius * 0.38,
-                                               radius * 0.76, radius * 0.76));
+    CGFloat width = CGRectGetWidth(rect);
+    CGFloat height = CGRectGetHeight(rect);
+    if (!isfinite(width) || !isfinite(height) || width < 2.0 || height < 2.0) return;
+
+    // 真机灵动岛是一条胶囊：圆角半径恒等于高度一半。半径超短边一半会让
+    // CoreGraphics 断言，所以统一 clamp 一次。
+    CGFloat radius = MIN(MIN(width, height) / 2.0, height / 2.0);
+    if (!isfinite(radius) || radius <= 0.0) return;
+
+    CGRect body = CGRectMake(0, 0, width, height);
+    CGMutablePathRef path = CGPathCreateMutable();
+    CGPathAddRoundedRect(path, NULL, body, radius, radius);
+
+    CGContextSaveGState(ctx);
+    CGContextAddPath(ctx, path);
+    CGContextClip(ctx);
+
+    // 主体：接近纯黑，顶部略亮，做出玻璃质感
+    CGColorSpaceRef space = CGColorSpaceCreateDeviceRGB();
+    CGFloat colors[8] = { 0.085f, 0.095f, 0.110f, 1.0f, 0.012f, 0.012f, 0.018f, 1.0f };
+    CGFloat locations[2] = { 0.0f, 1.0f };
+    CGGradientRef gradient = CGGradientCreateWithColorComponents(space, colors, locations, 2);
+    if (gradient) {
+        CGContextDrawLinearGradient(ctx, gradient, CGPointMake(0, 0),
+                                    CGPointMake(0, height), 0);
+        CGGradientRelease(gradient);
+    }
+    CGColorSpaceRelease(space);
+
+    // 顶边一圈极淡的高光，让圆角轮廓清楚，不至于糊成黑块
+    CGContextSetStrokeColorWithColor(ctx, IPColor(1.0, 1.0, 1.0, 0.08).CGColor);
+    CGContextSetLineWidth(ctx, 1.0);
+    CGContextAddPath(ctx, path);
+    CGContextStrokePath(ctx);
+
+    // 右侧摄像头：深灰环 + 冷色内点 + 一点反光
+    CGFloat lensRadius = MIN(height * 0.20, width * 0.10);
+    CGPoint lens = CGPointMake(width - height * 0.45, height / 2.0);
+    CGContextSetFillColorWithColor(ctx, IPColor(0.10, 0.11, 0.13, 1.0).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(lens.x - lensRadius, lens.y - lensRadius,
+                                               lensRadius * 2.0, lensRadius * 2.0));
+    CGFloat inner = lensRadius * 0.62;
+    CGContextSetFillColorWithColor(ctx, IPColor(0.04, 0.15, 0.30, 1.0).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(lens.x - inner, lens.y - inner,
+                                               inner * 2.0, inner * 2.0));
+    CGFloat glare = lensRadius * 0.20;
+    CGContextSetFillColorWithColor(ctx, IPColor(0.34, 0.56, 0.86, 0.55).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(lens.x - inner * 0.45 - glare,
+                                               lens.y - inner * 0.45 - glare,
+                                               glare * 2.0, glare * 2.0));
+
+    CGContextRestoreGState(ctx);
+    CGPathRelease(path);
 }
 
-@end
+@endd
 
 #pragma mark - Manager
 
@@ -705,6 +919,8 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 - (void)scanForCandidates;
 - (void)scanView:(UIView *)view depth:(NSUInteger)depth;
 - (void)handleNotificationPeek;
+- (void)bootGuardBegin;
+- (void)bootGuardMarkStable:(NSTimer *)timer;
 @end
 
 @implementation IPManager
@@ -818,6 +1034,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 
 - (void)handleNotificationPeek {
     if (!gIPEnabled || !gIPNotificationPeek) return;
+    if (IPShouldSuppress()) return;
     NSTimeInterval now = CACurrentMediaTime();
     if (now - self.lastNotificationTime < 1.0) return;
     self.lastNotificationTime = now;
@@ -881,7 +1098,34 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
                                                           userInfo:nil
                                                            repeats:YES];
     }
+    [self bootGuardBegin];
     [self scanForCandidates];
+}
+
+#pragma mark - 启动守护（连续异常启动 -> 自动恢复模式）
+
+- (void)bootGuardBegin {
+    NSNumber *streakValue = IPPrefValue(@"bootStreak");
+    NSInteger streak = [streakValue isKindOfClass:[NSNumber class]]
+        ? streakValue.integerValue : 0;
+    streak += 1;
+    IPWritePref(@"bootStreak", @(streak));
+    if (streak >= 3) {
+        // 连续三次都没撑到稳定时间就重启：认为插件在把你送进重启循环，
+        // 自动进恢复模式，先保住桌面可用。
+        IPWritePref(@"recoveryMode", @YES);
+        IPWritePref(@"autoRecovered", @YES);
+        gIPRecoveryMode = YES;
+    }
+    [NSTimer scheduledTimerWithTimeInterval:90.0
+                                     target:self
+                                   selector:@selector(bootGuardMarkStable:)
+                                   userInfo:nil
+                                    repeats:NO];
+}
+
+- (void)bootGuardMarkStable:(NSTimer *)timer {
+    IPWritePref(@"bootStreak", @0);
 }
 
 - (void)registerCandidate:(UIView *)view {
@@ -933,6 +1177,12 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 - (void)scanTimerFired:(NSTimer *)timer {
     IPReloadPreferences();
     [self updateBatteryState];
+
+    // 被规避暂停的逐帧动画，条件解除后恢复
+    if (self.displayLink.paused && gIPEnabled && !IPShouldSuppress()) {
+        self.lastTimestamp = 0;
+        self.displayLink.paused = NO;
+    }
     // A light periodic scan copes with the aperture hierarchy being rebuilt
     // after resprings, calls, recording, or major Dynamic Island changes.
     // While the current island is tracking normally, do not walk the whole
@@ -1083,6 +1333,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 
 - (BOOL)petVisibleForStyle:(NSInteger)style {
     if (!gIPEnabled) return NO;
+    if (IPShouldSuppress()) return NO;
     if (style == 0) return gIPPikachu;
     if (style == 1) return gIPPig;
     return gIPUseCustomImage && gIPCustomImage != nil;
@@ -1099,6 +1350,18 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         self.simulatedIslandView.hidden = YES;
         self.simulatedWindow.hidden = YES;
         self.lastTimestamp = displayLink.timestamp;
+        return;
+    }
+
+    // 恢复模式 / 横屏 / 游戏：立刻全部收起，并且把逐帧动画停掉。
+    // scanTimer 每秒会检查一次，条件解除就重新开起来。
+    if (IPShouldSuppress()) {
+        [self hideAllPets];
+        self.bubbleLabel.hidden = YES;
+        self.simulatedIslandView.hidden = YES;
+        self.simulatedWindow.hidden = YES;
+        self.lastTimestamp = displayLink.timestamp;
+        displayLink.paused = YES;
         return;
     }
 
@@ -1809,6 +2072,7 @@ typedef NS_ENUM(NSInteger, CPVisibility) {
 @property (nonatomic, strong) CPPetView *petView;
 @property (nonatomic, strong) CPBubbleLabel *bubble;
 @property (nonatomic, strong) NSTimer *bubbleTimer;
+@property (nonatomic, strong) NSTimer *gateTimer;
 @property (nonatomic, assign) CPVisibility visibility;
 @property (nonatomic, assign) BOOL emojiFlashing;
 @property (nonatomic, assign) BOOL flashUsesBolt;
@@ -1818,6 +2082,7 @@ typedef NS_ENUM(NSInteger, CPVisibility) {
 - (void)preferencesChanged;
 - (void)evaluateBatteryAnimated:(BOOL)animated;
 - (void)lockScreenAppeared;
+- (void)gateTimerFired:(NSTimer *)timer;
 @end
 
 @implementation CPManager
@@ -1854,7 +2119,37 @@ typedef NS_ENUM(NSInteger, CPVisibility) {
             [self evaluateBatteryAnimated:YES];
         });
     }
+    if (!self.gateTimer) {
+        // 充电状态是事件驱动的，横屏/进游戏这类变化不会推事件，
+        // 所以每秒钟自己看一眼总闸，进去就收、出来再放。
+        self.gateTimer = [NSTimer scheduledTimerWithTimeInterval:1.0
+                                                          target:self
+                                                        selector:@selector(gateTimerFired:)
+                                                        userInfo:nil
+                                                         repeats:YES];
+    }
     [self evaluateBatteryAnimated:YES];
+}
+
+- (void)gateTimerFired:(NSTimer *)timer {
+    @try {
+        if (!gCPEnabled) return;
+        if (IPShouldSuppress()) {
+            if (self.visibility != CPVisibilityHidden &&
+                self.visibility != CPVisibilityLeaving) {
+                [self hideAnimated:YES];
+            }
+            return;
+        }
+        if ([self isChargingOrFull] &&
+            (self.visibility == CPVisibilityHidden ||
+             self.visibility == CPVisibilityLeaving)) {
+            [self showAnimated:YES];
+            [self refreshBubble];
+        }
+    } @catch (__unused NSException *exception) {
+        // 门控只是锦上添花，出错不能影响充电
+    }
 }
 
 - (void)preferencesChanged {
@@ -1897,7 +2192,7 @@ typedef NS_ENUM(NSInteger, CPVisibility) {
 
 - (void)evaluateBatteryAnimated:(BOOL)animated {
     @try {
-        if (!gCPEnabled) {
+        if (!gCPEnabled || IPShouldSuppress()) {
             [self hideAnimated:animated];
             return;
         }
@@ -1919,7 +2214,7 @@ typedef NS_ENUM(NSInteger, CPVisibility) {
 - (void)lockScreenAppeared {
     // Cover sheet came up: if we should be visible, make sure the window
     // is actually on screen (it can get buried across lock/unlock cycles).
-    if (!gCPEnabled || ![self isChargingOrFull]) return;
+    if (!gCPEnabled || IPShouldSuppress() || ![self isChargingOrFull]) return;
     if (self.visibility == CPVisibilityHidden ||
         self.visibility == CPVisibilityLeaving) {
         [self showAnimated:YES];
@@ -2874,7 +3169,7 @@ static UIColor *IGHueColor(CGFloat hue, CGFloat sat, CGFloat bri, CGFloat a) {
         : 0.0;
     self.lastTimestamp = displayLink.timestamp;
 
-    BOOL wantVisible = gIGEnabled && self.audioPlaying;
+    BOOL wantVisible = gIGEnabled && self.audioPlaying && !IPShouldSuppress();
     if (!wantVisible && self.overlay.alpha <= 0.001) {
         self.overlay.hidden = YES;
         self.trackingIsland = NO;
@@ -3631,6 +3926,7 @@ static CGFloat DPRandom(CGFloat min, CGFloat max) {
 - (void)refreshVisibility {
     self.lastVisibilityCheck = [NSDate timeIntervalSinceReferenceDate];
     BOOL visible = gDPEnabled;
+    if (visible && IPShouldSuppress()) visible = NO;
     if (visible && DPIsLocked()) visible = NO;
     if (visible) {
         NSString *front = DPFrontmostBundleID();
@@ -4491,6 +4787,7 @@ static void NPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger co
         return;
     }
     if (!gNPEnabled || self.animating) return;
+    if (!isTest && IPShouldSuppress()) return;
 
     // Debounce: one notification = one run. Banner view controllers can
     // appear several times for a single notification (will/did appear,
