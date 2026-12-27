@@ -1,0 +1,106 @@
+name: Build Deb
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+    paths-ignore:
+      - 'debs/**'
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - name: 检出源码
+        uses: actions/checkout@v4
+
+      - name: 安装打包依赖
+        run: brew install ldid dpkg make
+
+      - name: 安装 roothide/theos
+        run: |
+          export THEOS=$HOME/theos
+          git clone --recursive https://github.com/roothide/theos.git "$THEOS" --depth 1
+          echo "THEOS=$THEOS" >> $GITHUB_ENV
+
+      - name: 链接 Xcode 自带 iOS SDK
+        run: |
+          SDK_VER=$(xcrun --sdk iphoneos --show-sdk-version)
+          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
+          mkdir -p "$THEOS/sdks"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS${SDK_VER}.sdk"
+          ln -sfn "$SDK_PATH" "$THEOS/sdks/iPhoneOS16.0.sdk"
+
+      - name: 编译并重签（无根 + 隐根）
+        run: |
+          set -euo pipefail
+          VERSION=$(grep -m1 '^Version:' control | awk '{print $2}')
+          echo "VERSION=$VERSION" >> $GITHUB_ENV
+
+          build_scheme() {
+            local scheme="$1" suffix="$2"
+            echo "===== 编译 $scheme ====="
+            make clean package THEOS_PACKAGE_SCHEME="$scheme" FINALPACKAGE=1
+            local deb
+            deb=$(ls -1 packages/*.deb | head -1)
+            echo "== 原始产物: $deb"
+
+            rm -rf /tmp/fix && mkdir -p /tmp/fix/root/DEBIAN
+            dpkg-deb -x "$deb" /tmp/fix/root
+            dpkg-deb -e "$deb" /tmp/fix/root/DEBIAN
+
+            # 主 dylib：空签（不嵌 entitlements，对齐真机可加载的参考插件）
+            local dylib
+            dylib=$(find /tmp/fix/root -name 'IslandPika.dylib' | head -1)
+            echo "== 重签 dylib: $dylib"
+            ldid -s "$dylib"
+
+            # 注入过滤 plist 转二进制
+            local filter
+            filter=$(find /tmp/fix/root -path '*DynamicLibraries*' -name 'IslandPika.plist' | head -1)
+            echo "== 转二进制 plist: $filter"
+            plutil -convert binary1 "$filter"
+
+            # 设置 bundle 控制器重签
+            local prefbin
+            prefbin=$(find /tmp/fix/root -path '*PreferenceBundles*' -name 'IslandPikaPrefs' -type f | head -1)
+            echo "== 重签设置包: $prefbin"
+            ldid -S entitlements/IslandPikaPrefs.entitlements "$prefbin"
+
+            sudo chown -R 0:0 /tmp/fix/root || chown -R 0:0 /tmp/fix/root
+
+            mkdir -p out
+            rm -f "out/IslandPika-${VERSION}-test-${suffix}.deb"
+            dpkg-deb -b /tmp/fix/root "out/IslandPika-${VERSION}-test-${suffix}.deb"
+            rm -f packages/*.deb
+          }
+
+          build_scheme rootless rootless
+          build_scheme roothide roothide
+          ls -l out
+
+      - name: 校验产物
+        run: |
+          set -euo pipefail
+          for f in out/*.deb; do
+            echo "===== $f"
+            dpkg-deb -f "$f" Package Name Version Architecture Depends
+            rm -rf /tmp/check && mkdir -p /tmp/check
+            dpkg-deb -x "$f" /tmp/check
+            find /tmp/check -name '*.dylib' -o -name 'IslandPikaPrefs' -type f | sort
+            DYLIB=$(find /tmp/check -name '*.dylib' | head -1)
+            SIG=$(otool -l "$DYLIB" | grep -c LC_CODE_SIGNATURE || true)
+            echo "== dylib 签名段: $SIG"
+            test "$SIG" -ge 1
+            PREFBIN=$(find /tmp/check -path '*PreferenceBundles*' -name 'IslandPikaPrefs' -type f)
+            PSIG=$(otool -l "$PREFBIN" | grep -c LC_CODE_SIGNATURE || true)
+            echo "== 设置包二进制签名段: $PSIG"
+            test "$PSIG" -ge 1
+          done
+
+      - name: 上传 deb
+        uses: actions/upload-artifact@v4
+        with:
+          name: IslandPika-debs
+          path: out/*.deb
+          retention-days: 30
