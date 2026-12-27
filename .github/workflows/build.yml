@@ -45,33 +45,34 @@ jobs:
             deb=$(ls -1 packages/*.deb | head -1)
             echo "== 原始产物: $deb"
 
-            rm -rf /tmp/fix && mkdir -p /tmp/fix/root/DEBIAN
-            dpkg-deb -x "$deb" /tmp/fix/root
-            dpkg-deb -e "$deb" /tmp/fix/root/DEBIAN
+            local work="/tmp/fix-${scheme}"
+            sudo rm -rf "$work" && mkdir -p "$work/root/DEBIAN"
+            dpkg-deb -x "$deb" "$work/root"
+            dpkg-deb -e "$deb" "$work/root/DEBIAN"
 
             # 主 dylib：空签（不嵌 entitlements，对齐真机可加载的参考插件）
             local dylib
-            dylib=$(find /tmp/fix/root -name 'IslandPika.dylib' | head -1)
+            dylib=$(find "$work/root" -name 'IslandPika.dylib' | head -1)
             echo "== 重签 dylib: $dylib"
             ldid -s "$dylib"
 
             # 注入过滤 plist 转二进制
             local filter
-            filter=$(find /tmp/fix/root -path '*DynamicLibraries*' -name 'IslandPika.plist' | head -1)
+            filter=$(find "$work/root" -path '*DynamicLibraries*' -name 'IslandPika.plist' | head -1)
             echo "== 转二进制 plist: $filter"
             plutil -convert binary1 "$filter"
 
             # 设置 bundle 控制器：编译期已由 CODESIGN_FLAGS 带 entitlements 签名，这里只做检查
             local prefbin
-            prefbin=$(find /tmp/fix/root -path '*PreferenceBundles*' -name 'IslandPikaPrefs' -type f | head -1)
+            prefbin=$(find "$work/root" -path '*PreferenceBundles*' -name 'IslandPikaPrefs' -type f | head -1)
             echo "== 设置包二进制: $prefbin"
             ldid -e "$prefbin" | head -20 || echo "WARN: 读不到 entitlements"
 
-            sudo chown -R 0:0 /tmp/fix/root || chown -R 0:0 /tmp/fix/root
+            sudo chown -R 0:0 "$work/root" || chown -R 0:0 "$work/root"
 
             mkdir -p out
             rm -f "out/IslandPika-${VERSION}-test-${suffix}.deb"
-            dpkg-deb -b /tmp/fix/root "out/IslandPika-${VERSION}-test-${suffix}.deb"
+            dpkg-deb -b "$work/root" "out/IslandPika-${VERSION}-test-${suffix}.deb"
             rm -f packages/*.deb
           }
 
