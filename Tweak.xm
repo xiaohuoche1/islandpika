@@ -3,6 +3,7 @@
 #import <QuartzCore/QuartzCore.h>
 #import <objc/runtime.h>
 #import <ImageIO/ImageIO.h>
+#import <AVFoundation/AVFoundation.h>
 #import <math.h>
 
 static NSString * const kIPPreferencesPath = @"/var/mobile/Library/Preferences/com.jiboteng.islandpika.plist";
@@ -16,6 +17,10 @@ static BOOL gIPPikachu = YES;
 static BOOL gIPPig = NO;
 static BOOL gIPSimulatedIsland = YES;
 static BOOL gIPUseCustomImage = NO;
+static BOOL gIPInteractive = YES;
+static BOOL gIPChargingSleep = YES;
+static BOOL gIPMusicBoost = YES;
+static BOOL gIPNotificationPeek = YES;
 static CGFloat gIPLapsPerSecond = 0.30;
 static CGFloat gIPSizeMultiplier = 1.0;
 static UIImage *gIPCustomImage = nil;
@@ -102,6 +107,10 @@ static void IPReloadPreferences(void) {
     NSNumber *useCustomImage = IPPrefValue(@"useCustomImage");
     NSNumber *speed = IPPrefValue(@"lapsPerSecond");
     NSNumber *size = IPPrefValue(@"sizeMultiplier");
+    NSNumber *interactive = IPPrefValue(@"interactive");
+    NSNumber *chargingSleep = IPPrefValue(@"chargingSleep");
+    NSNumber *musicBoost = IPPrefValue(@"musicBoost");
+    NSNumber *notificationPeek = IPPrefValue(@"notificationPeek");
 
     gIPEnabled = [enabled isKindOfClass:[NSNumber class]] ? enabled.boolValue : YES;
     gIPPikachu = [pikachu isKindOfClass:[NSNumber class]] ? pikachu.boolValue : YES;
@@ -114,6 +123,14 @@ static void IPReloadPreferences(void) {
         ? MIN(MAX(speed.doubleValue, 0.05), 0.80) : 0.30;
     gIPSizeMultiplier = [size isKindOfClass:[NSNumber class]]
         ? MIN(MAX(size.doubleValue, 0.50), 2.00) : 1.0;
+    gIPInteractive = [interactive isKindOfClass:[NSNumber class]]
+        ? interactive.boolValue : YES;
+    gIPChargingSleep = [chargingSleep isKindOfClass:[NSNumber class]]
+        ? chargingSleep.boolValue : YES;
+    gIPMusicBoost = [musicBoost isKindOfClass:[NSNumber class]]
+        ? musicBoost.boolValue : YES;
+    gIPNotificationPeek = [notificationPeek isKindOfClass:[NSNumber class]]
+        ? notificationPeek.boolValue : YES;
     IPLoadCustomImageIfNeeded(NO);
 }
 
@@ -297,20 +314,93 @@ static void IPDrawPig(CGContextRef ctx, BOOL legPhase) {
 @property (nonatomic, assign) BOOL legPhase;
 @property (nonatomic, assign) NSInteger petStyle;
 @property (nonatomic, strong) UIImage *customImage;
+@property (nonatomic, copy) void (^onTap)(IPPikachuView *pet);
+@property (nonatomic, copy) void (^onDoubleTap)(IPPikachuView *pet);
+@property (nonatomic, copy) void (^onLongPress)(IPPikachuView *pet);
 @end
 
-@implementation IPPikachuView
+@implementation IPPikachuView {
+    NSTimeInterval _lastTapTime;
+    NSTimer *_longPressTimer;
+    BOOL _longPressFired;
+    BOOL _touchActive;
+}
 
 - (instancetype)initWithFrame:(CGRect)frame {
     self = [super initWithFrame:frame];
     if (self) {
         self.backgroundColor = [UIColor clearColor];
         self.opaque = NO;
-        self.userInteractionEnabled = NO;
+        // 只有宠物本身接收触摸，命中区在 pointInside: 里收窄，
+        // 其余区域的触摸仍然穿透给 SpringBoard / 灵动岛。
+        self.userInteractionEnabled = YES;
+        self.multipleTouchEnabled = NO;
         self.contentMode = UIViewContentModeRedraw;
         self.layer.zPosition = 9999.0;
     }
     return self;
+}
+
+- (BOOL)pointInside:(CGPoint)point withEvent:(UIEvent *)event {
+    if (!gIPEnabled || !gIPInteractive || self.hidden) return NO;
+    // 命中区比画出来的稍大一点，手指更容易点到
+    CGRect hitRect = CGRectInset(self.bounds, -22.0, -18.0);
+    return CGRectContainsPoint(hitRect, point);
+}
+
+- (void)longPressTimerFired:(NSTimer *)timer {
+    _longPressTimer = nil;
+    if (!_touchActive) return;
+    _longPressFired = YES;
+    if (self.onLongPress) self.onLongPress(self);
+}
+
+- (void)touchesBegan:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!gIPEnabled || !gIPInteractive) {
+        [super touchesBegan:touches withEvent:event];
+        return;
+    }
+    _touchActive = YES;
+    _longPressFired = NO;
+    [_longPressTimer invalidate];
+    _longPressTimer = [NSTimer timerWithTimeInterval:0.45
+                                              target:self
+                                            selector:@selector(longPressTimerFired:)
+                                            userInfo:nil
+                                             repeats:NO];
+    [[NSRunLoop mainRunLoop] addTimer:_longPressTimer
+                              forMode:NSRunLoopCommonModes];
+}
+
+- (void)touchesEnded:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    if (!gIPEnabled || !gIPInteractive) {
+        [super touchesEnded:touches withEvent:event];
+        return;
+    }
+    _touchActive = NO;
+    [_longPressTimer invalidate];
+    _longPressTimer = nil;
+    if (_longPressFired) return;
+
+    // 单击立刻有反应（跳一下+气泡）；0.3 秒内第二下再追加冲刺，
+    // 双击不用等系统判定超时，手感更快。
+    NSTimeInterval now = CACurrentMediaTime();
+    BOOL isDoubleTap = (now - _lastTapTime) < 0.35;
+    _lastTapTime = now;
+    if (isDoubleTap) {
+        if (self.onDoubleTap) self.onDoubleTap(self);
+    } else {
+        if (self.onTap) self.onTap(self);
+    }
+}
+
+- (void)touchesCancelled:(NSSet<UITouch *> *)touches withEvent:(UIEvent *)event {
+    _touchActive = NO;
+    [_longPressTimer invalidate];
+    _longPressTimer = nil;
+    if (!gIPEnabled || !gIPInteractive) {
+        [super touchesCancelled:touches withEvent:event];
+    }
 }
 
 - (void)setLegPhase:(BOOL)legPhase {
@@ -585,17 +675,36 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 @property (nonatomic, strong) UIWindow *simulatedWindow;
 @property (nonatomic, strong) IPFallbackIslandView *simulatedIslandView;
 @property (nonatomic, strong) NSArray<IPPikachuView *> *pets;
+@property (nonatomic, strong) UILabel *bubbleLabel;
+@property (nonatomic, weak) IPPikachuView *bubbleAnchorPet;
 @property (nonatomic, strong) CADisplayLink *displayLink;
 @property (nonatomic, strong) NSTimer *scanTimer;
 @property (nonatomic, assign) CFTimeInterval lastTimestamp;
 @property (nonatomic, assign) CGFloat lapFraction;
 @property (nonatomic, assign) NSTimeInterval lastScanTime;
 @property (nonatomic, assign) NSTimeInterval firstMissingIslandTime;
+// 互动状态。时间统一用 CACurrentMediaTime() / displayLink.timestamp，同一个时钟
+@property (nonatomic, assign) NSTimeInterval jumpStartTime;
+@property (nonatomic, assign) NSTimeInterval dashUntil;
+@property (nonatomic, assign) NSTimeInterval pauseUntil;
+@property (nonatomic, assign) NSTimeInterval wakeUntil;
+@property (nonatomic, assign) NSTimeInterval bubbleUntil;
+@property (nonatomic, assign) NSTimeInterval lastNotificationTime;
+@property (nonatomic, assign) NSTimeInterval nextMusicBubbleTime;
+@property (nonatomic, assign) NSTimeInterval nextLowBatteryBubbleTime;
+@property (nonatomic, assign) NSTimeInterval nextSleepBubbleTime;
+@property (nonatomic, assign) NSTimeInterval lastAudioCheckTime;
+@property (nonatomic, assign) NSUInteger tapCycle;
+@property (nonatomic, assign) BOOL isCharging;
+@property (nonatomic, assign) BOOL audioPlaying;
+@property (nonatomic, assign) BOOL sleeping;
+@property (nonatomic, assign) float batteryLevel;
 + (instancetype)sharedManager;
 - (void)start;
 - (void)registerCandidate:(UIView *)view;
 - (void)scanForCandidates;
 - (void)scanView:(UIView *)view depth:(NSUInteger)depth;
+- (void)handleNotificationPeek;
 @end
 
 @implementation IPManager
@@ -624,12 +733,134 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
             [pets addObject:pet];
         }
         _pets = pets;
+        _batteryLevel = -1.0f;
+
+        _bubbleLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _bubbleLabel.font = [UIFont systemFontOfSize:13.0 weight:UIFontWeightSemibold];
+        _bubbleLabel.textColor = [UIColor blackColor];
+        _bubbleLabel.textAlignment = NSTextAlignmentCenter;
+        _bubbleLabel.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.92];
+        _bubbleLabel.layer.cornerRadius = 10.0;
+        _bubbleLabel.layer.masksToBounds = YES;
+        _bubbleLabel.layer.zPosition = 10000.0;
+        _bubbleLabel.userInteractionEnabled = NO;
+        _bubbleLabel.hidden = YES;
+
+        __weak IPManager *weakSelf = self;
+        for (IPPikachuView *pet in _pets) {
+            pet.onTap = ^(IPPikachuView *view) { [weakSelf handleTapOnPet:view]; };
+            pet.onDoubleTap = ^(IPPikachuView *view) { [weakSelf handleDoubleTapOnPet:view]; };
+            pet.onLongPress = ^(IPPikachuView *view) { [weakSelf handleLongPressOnPet:view]; };
+        }
     }
     return self;
 }
 
+#pragma mark - 互动
+
+- (void)showBubble:(NSString *)text duration:(NSTimeInterval)duration anchor:(IPPikachuView *)pet {
+    if (!text.length) return;
+    if (![self.bubbleLabel.text isEqualToString:text]) {
+        self.bubbleLabel.text = text;
+        [self.bubbleLabel sizeToFit];
+        CGRect frame = self.bubbleLabel.frame;
+        frame.size.width = MAX(frame.size.width + 14.0, 26.0);
+        frame.size.height = MAX(frame.size.height + 6.0, 22.0);
+        self.bubbleLabel.frame = frame;
+    }
+    self.bubbleAnchorPet = pet;
+    self.bubbleLabel.alpha = 1.0;
+    self.bubbleLabel.hidden = NO;
+    self.bubbleUntil = CACurrentMediaTime() + duration;
+}
+
+- (void)playHaptic {
+    @try {
+        UIImpactFeedbackGenerator *generator = [[UIImpactFeedbackGenerator alloc]
+            initWithStyle:UIImpactFeedbackStyleLight];
+        [generator impactOccurred];
+    } @catch (__unused NSException *exception) {
+        // 震动只是点缀，出错也不能影响宠物
+    }
+}
+
+- (void)handleTapOnPet:(IPPikachuView *)pet {
+    if (!gIPEnabled || !gIPInteractive) return;
+    NSTimeInterval now = CACurrentMediaTime();
+    self.jumpStartTime = now;
+    self.pauseUntil = 0;
+    self.wakeUntil = now + 3.0;
+    NSArray *bubbles = @[@"⚡", @"❤️", @"♪"];
+    [self showBubble:bubbles[self.tapCycle % bubbles.count] duration:0.9 anchor:pet];
+    self.tapCycle += 1;
+    [self playHaptic];
+}
+
+- (void)handleDoubleTapOnPet:(IPPikachuView *)pet {
+    if (!gIPEnabled || !gIPInteractive) return;
+    NSTimeInterval now = CACurrentMediaTime();
+    self.jumpStartTime = now;
+    self.dashUntil = now + 2.0;
+    self.pauseUntil = 0;
+    self.wakeUntil = now + 3.0;
+    [self showBubble:@"💨" duration:1.0 anchor:pet];
+    [self playHaptic];
+}
+
+- (void)handleLongPressOnPet:(IPPikachuView *)pet {
+    if (!gIPEnabled || !gIPInteractive) return;
+    NSTimeInterval now = CACurrentMediaTime();
+    self.pauseUntil = now + 3.0;
+    self.wakeUntil = now + 3.0;
+    [self showBubble:@"👀" duration:1.6 anchor:pet];
+    [self playHaptic];
+}
+
+- (void)handleNotificationPeek {
+    if (!gIPEnabled || !gIPNotificationPeek) return;
+    NSTimeInterval now = CACurrentMediaTime();
+    if (now - self.lastNotificationTime < 1.0) return;
+    self.lastNotificationTime = now;
+    self.pauseUntil = now + 2.5;
+    self.wakeUntil = now + 2.5;
+    self.jumpStartTime = now;
+    IPPikachuView *pet = nil;
+    for (IPPikachuView *candidate in self.pets) {
+        if (!candidate.hidden) { pet = candidate; break; }
+    }
+    [self showBubble:@"🔔" duration:1.4 anchor:pet];
+}
+
+- (void)updateBatteryState {
+    @try {
+        UIDevice *device = [UIDevice currentDevice];
+        device.batteryMonitoringEnabled = YES;
+        UIDeviceBatteryState state = device.batteryState;
+        self.isCharging = (state == UIDeviceBatteryStateCharging ||
+                           state == UIDeviceBatteryStateFull);
+        self.batteryLevel = device.batteryLevel;
+    } @catch (__unused NSException *exception) {
+        self.isCharging = NO;
+        self.batteryLevel = -1.0f;
+    }
+}
+
+- (void)batteryStateChanged:(NSNotification *)notification {
+    [self updateBatteryState];
+}
+
 - (void)start {
     IPReloadPreferences();
+    [self updateBatteryState];
+    NSNotificationCenter *center = [NSNotificationCenter defaultCenter];
+    [center addObserver:self
+               selector:@selector(batteryStateChanged:)
+                   name:UIDeviceBatteryStateDidChangeNotification
+                 object:nil];
+    [center addObserver:self
+               selector:@selector(batteryStateChanged:)
+                   name:UIDeviceBatteryLevelDidChangeNotification
+                 object:nil];
 
     if (!self.displayLink) {
         self.displayLink = [CADisplayLink displayLinkWithTarget:self
@@ -701,6 +932,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 
 - (void)scanTimerFired:(NSTimer *)timer {
     IPReloadPreferences();
+    [self updateBatteryState];
     // A light periodic scan copes with the aperture hierarchy being rebuilt
     // after resprings, calls, recording, or major Dynamic Island changes.
     // While the current island is tracking normally, do not walk the whole
@@ -863,6 +1095,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 - (void)tick:(CADisplayLink *)displayLink {
     if (!gIPEnabled) {
         [self hideAllPets];
+        self.bubbleLabel.hidden = YES;
         self.simulatedIslandView.hidden = YES;
         self.simulatedWindow.hidden = YES;
         self.lastTimestamp = displayLink.timestamp;
@@ -873,8 +1106,42 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         ? MIN(MAX(displayLink.timestamp - self.lastTimestamp, 0.0), 0.10)
         : 0.0;
     self.lastTimestamp = displayLink.timestamp;
-    self.lapFraction += dt * gIPLapsPerSecond;
-    self.lapFraction -= floor(self.lapFraction);
+
+    NSTimeInterval now = displayLink.timestamp;
+
+    // 音乐播放检测：用 AVAudioSession 的公开标志，SpringBoard 里取不到就一直不触发，不会崩
+    if (gIPMusicBoost && now - self.lastAudioCheckTime > 0.5) {
+        self.lastAudioCheckTime = now;
+        @try {
+            self.audioPlaying = [AVAudioSession sharedInstance].isOtherAudioPlaying;
+        } @catch (__unused NSException *exception) {
+            self.audioPlaying = NO;
+        }
+    } else if (!gIPMusicBoost) {
+        self.audioPlaying = NO;
+    }
+
+    // 运动状态：拖住/互动暂停、充电睡觉、低电量走慢、音乐加速
+    BOOL paused = now < self.pauseUntil;
+    BOOL chargingSleepActive = gIPChargingSleep && self.isCharging &&
+                               now >= self.wakeUntil && !paused;
+    BOOL lowBattery = !self.isCharging && self.batteryLevel >= 0.0f &&
+                      self.batteryLevel <= 0.20f;
+    BOOL musicActive = gIPMusicBoost && self.audioPlaying;
+    self.sleeping = chargingSleepActive;
+
+    if (!self.sleeping) {
+        CGFloat multiplier = 1.0;
+        if (paused) {
+            multiplier = 0.0;
+        } else {
+            if (now < self.dashUntil) multiplier *= 3.0;
+            if (musicActive) multiplier *= 1.6;
+            if (lowBattery) multiplier *= 0.55;
+        }
+        self.lapFraction += dt * gIPLapsPerSecond * multiplier;
+        self.lapFraction -= floor(self.lapFraction);
+    }
 
     CGRect islandRect = CGRectZero;
     UIWindow *window = nil;
@@ -903,6 +1170,7 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         // island so the tweak still works across the full target range.
         if (!gIPSimulatedIsland || now - self.firstMissingIslandTime < 2.5) {
             [self hideAllPets];
+            self.bubbleLabel.hidden = YES;
             self.simulatedIslandView.hidden = YES;
             self.simulatedWindow.hidden = YES;
             return;
@@ -966,19 +1234,88 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         center.y = MIN(MAX(center.y, halfHeight * 0.92),
                        CGRectGetHeight(hostBounds) - halfHeight * 0.72);
 
+        // 点一下跳一下 + 转一圈；放音乐随节奏颠；睡着呼吸起伏
+        CGFloat extraRotation = 0.0;
+        CGFloat jumpOffset = 0.0;
+        NSTimeInterval jumpAge = now - self.jumpStartTime;
+        if (self.jumpStartTime > 0 && jumpAge >= 0 && jumpAge < 0.6) {
+            CGFloat progress = jumpAge / 0.6;
+            jumpOffset = sin(progress * M_PI) * 13.0;
+            extraRotation += progress * M_PI * 2.0;
+        }
+        if (musicActive && !paused && !self.sleeping) {
+            jumpOffset += fabs(sin(now * 9.0)) * 2.2;
+        }
+        if (self.sleeping) {
+            scale *= 1.0 + 0.05 * sin(now * 2.2);
+            extraRotation += 0.04 * sin(now * 2.2);
+        } else if (paused) {
+            extraRotation += 0.05 * sin(now * 3.0);
+        } else if (lowBattery) {
+            extraRotation += 0.06 * sin(now * 1.5);
+        }
+        center.x += border.outward.x * jumpOffset;
+        center.y += border.outward.y * jumpOffset;
+
         if (index == 2) pet.customImage = gIPCustomImage;
         pet.hidden = NO;
         pet.center = center;
         pet.transform = CGAffineTransformScale(
-            CGAffineTransformMakeRotation(border.tangentAngle), scale, scale);
+            CGAffineTransformMakeRotation(border.tangentAngle + extraRotation), scale, scale);
 
-        CGFloat travelled = fraction * border.perimeter;
-        pet.legPhase = ((NSInteger)floor(travelled / 9.0) % 2) == 0;
+        if (!self.sleeping && !paused) {
+            CGFloat travelled = fraction * border.perimeter;
+            pet.legPhase = ((NSInteger)floor(travelled / 9.0) % 2) == 0;
+        }
     }
 
     for (IPPikachuView *pet in self.pets) {
         if (!pet.hidden) [hostView bringSubviewToFront:pet];
     }
+
+    // 状态气泡：睡着 Zzz、放音乐 ♪、低电量 🪫，只在不显示互动气泡时冒
+    if (now >= self.bubbleUntil) {
+        IPPikachuView *anchor = self.bubbleAnchorPet;
+        if (self.sleeping && now >= self.nextSleepBubbleTime) {
+            [self showBubble:@"Zzz" duration:1.4 anchor:anchor];
+            self.nextSleepBubbleTime = now + 2.6;
+        } else if (musicActive && !paused && now >= self.nextMusicBubbleTime) {
+            [self showBubble:@"♪" duration:1.2 anchor:anchor];
+            self.nextMusicBubbleTime = now + 6.0;
+        } else if (lowBattery && now >= self.nextLowBatteryBubbleTime) {
+            [self showBubble:@"🪫" duration:1.4 anchor:anchor];
+            self.nextLowBatteryBubbleTime = now + 18.0;
+        }
+    }
+
+    [self layoutBubbleOnHost:hostView bounds:hostBounds now:now];
+}
+
+- (void)layoutBubbleOnHost:(UIView *)hostView bounds:(CGRect)hostBounds now:(NSTimeInterval)now {
+    if (self.bubbleLabel.hidden) return;
+    NSTimeInterval remaining = self.bubbleUntil - now;
+    if (remaining <= 0) {
+        self.bubbleLabel.hidden = YES;
+        return;
+    }
+    if (self.bubbleLabel.superview != hostView) {
+        [self.bubbleLabel removeFromSuperview];
+        [hostView addSubview:self.bubbleLabel];
+    }
+    if (hostView.subviews.lastObject != self.bubbleLabel) {
+        [hostView bringSubviewToFront:self.bubbleLabel];
+    }
+    // 气泡是宠物的兄弟视图，不跟着旋转，永远正着显示；贴在宠物外侧，压边收进来
+    IPPikachuView *pet = self.bubbleAnchorPet;
+    CGPoint petCenter = pet && !pet.hidden ? pet.center : CGPointMake(CGRectGetMidX(hostBounds) / 2.0,
+                                                                    CGRectGetMinY(hostBounds) + 60.0);
+    CGPoint bubbleCenter = CGPointMake(petCenter.x + 30.0, petCenter.y + 30.0);
+    bubbleCenter.x = MIN(MAX(bubbleCenter.x, 20.0),
+                         CGRectGetWidth(hostBounds) - 20.0);
+    bubbleCenter.y = MIN(MAX(bubbleCenter.y, 16.0),
+                         CGRectGetHeight(hostBounds) - 16.0);
+    self.bubbleLabel.center = bubbleCenter;
+    self.bubbleLabel.alpha = MIN(1.0, remaining / 0.35);
 }
 
 @end
@@ -986,9 +1323,12 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
 #pragma mark - Optional private-class hooks
 
 typedef void (*IPVoidIMP)(id, SEL);
+typedef void (*IPBoolIMP)(id, SEL, BOOL);
 static IPVoidIMP gIPOriginalContainerLayout = NULL;
 static IPVoidIMP gIPOriginalContentLayout = NULL;
 static IPVoidIMP gIPOriginalApertureVCLayout = NULL;
+static IPBoolIMP gIPOriginalShortLookViewWillAppear = NULL;
+static IPBoolIMP gIPOriginalLongLookViewWillAppear = NULL;
 
 static void IPContainerLayoutSubviews(id self, SEL _cmd) {
     if (gIPOriginalContainerLayout) gIPOriginalContainerLayout(self, _cmd);
@@ -1028,6 +1368,37 @@ static BOOL IPInstallHook(Class cls, SEL selector, IMP replacement, IPVoidIMP *o
     return YES;
 }
 
+static void IPShortLookViewWillAppear(id self, SEL _cmd, BOOL animated) {
+    if (gIPOriginalShortLookViewWillAppear) {
+        gIPOriginalShortLookViewWillAppear(self, _cmd, animated);
+    }
+    [[IPManager sharedManager] handleNotificationPeek];
+}
+
+static void IPLongLookViewWillAppear(id self, SEL _cmd, BOOL animated) {
+    if (gIPOriginalLongLookViewWillAppear) {
+        gIPOriginalLongLookViewWillAppear(self, _cmd, animated);
+    }
+    [[IPManager sharedManager] handleNotificationPeek];
+}
+
+static BOOL IPInstallHookBool(Class cls, SEL selector, IMP replacement,
+                              IPBoolIMP *original) {
+    if (!cls || !selector || !replacement || !original || *original) return NO;
+    Method method = class_getInstanceMethod(cls, selector);
+    if (!method) return NO;
+
+    IMP originalIMP = method_getImplementation(method);
+    const char *types = method_getTypeEncoding(method);
+    *original = (IPBoolIMP)originalIMP;
+
+    // 与上面的 hook 一样做继承保护：不能直接改掉 UIViewController 自己的 viewWillAppear:
+    if (!class_addMethod(cls, selector, replacement, types)) {
+        method_setImplementation(method, replacement);
+    }
+    return YES;
+}
+
 static void IPInstallHooks(void) {
     IPInstallHook(NSClassFromString(@"SBSystemApertureContainerView"),
                   @selector(layoutSubviews),
@@ -1041,6 +1412,15 @@ static void IPInstallHooks(void) {
                   @selector(viewDidLayoutSubviews),
                   (IMP)IPApertureVCLayout,
                   &gIPOriginalApertureVCLayout);
+    // 通知探头：短横幅 / 长横幅出现时让宠物探一下头，类不存在就静默跳过
+    IPInstallHookBool(NSClassFromString(@"NCNotificationShortLookViewController"),
+                      @selector(viewWillAppear:),
+                      (IMP)IPShortLookViewWillAppear,
+                      &gIPOriginalShortLookViewWillAppear);
+    IPInstallHookBool(NSClassFromString(@"NCNotificationLongLookViewController"),
+                      @selector(viewWillAppear:),
+                      (IMP)IPLongLookViewWillAppear,
+                      &gIPOriginalLongLookViewWillAppear);
 }
 
 

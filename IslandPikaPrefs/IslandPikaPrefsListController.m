@@ -7,7 +7,7 @@
 
 static NSString * const kIPDomain = @"com.jiboteng.islandpika";
 static NSString * const kIPNotification = @"com.jiboteng.islandpika/preferences.changed";
-static NSString * const kIPVersion = @"1.3.1";
+static NSString * const kIPVersion = @"1.4.0";
 static NSString * const kIPSeenVersionKey = @"seenVersion";
 static NSString * const kIPRepoURLString = @"https://xiaohuoche1.github.io/jibo-repo/";
 
@@ -49,6 +49,14 @@ static const int kIPCustomImageDirectoryCount = 2;
 }
 
 - (NSArray<NSString *> *)changelogForVersion:(NSString *)version {
+    if ([version isEqualToString:@"1.4.0"]) {
+        return @[ @"宠物能点了：点一下跳一下，连点两下加速冲刺，长按让它停一会儿",
+                  @"插上充电线，宠物会跑到岛下面睡觉，头顶冒 Zzz",
+                  @"电量低于 20% 会走得慢一点，冒个电量低的提示",
+                  @"放音乐的时候宠物跟着节奏颠，速度也快一些",
+                  @"来通知时宠物会探头冒个铃铛，不挡通知本身的点击",
+                  @"新增「互动」开关组，四项都能单独关掉" ];
+    }
     if ([version isEqualToString:@"1.3.1"]) {
         return @[ @"修自定义图片导致安全模式：图片改用缩略图方式解码，最大只解 256px",
                   @"绘制加了异常保护，坏图/超大图不会再让桌面崩溃",

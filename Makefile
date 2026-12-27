@@ -8,7 +8,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = IslandPika
 IslandPika_FILES = Tweak.xm
-IslandPika_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore ImageIO
+IslandPika_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore ImageIO AVFoundation
 IslandPika_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable
 
 BUNDLE_NAME = IslandPikaPrefs

@@ -168,6 +168,70 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
+			<string>互动</string>
+			<key>footerText</key>
+			<string>点一下宠物会跳一下，连点两下加速冲刺，长按让它停一会儿。插上充电线会跑到岛下面睡着，电量低于 20% 会走慢，放音乐时跟着节奏颠。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>点击互动</string>
+			<key>key</key>
+			<string>interactive</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>充电睡觉</string>
+			<key>key</key>
+			<string>chargingSleep</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>音乐加速</string>
+			<key>key</key>
+			<string>musicBoost</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>通知探头</string>
+			<key>key</key>
+			<string>notificationPeek</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>default</key>
+			<true/>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
 			<string>其他</string>
 		</dict>
 		<dict>
@@ -190,7 +254,7 @@
 			<key>label</key>
 			<string></string>
 			<key>footerText</key>
-			<string>灵动岛宠物 1.3.1 · iOS 15.0–17.3.1 · 无根 / 隐根</string>
+			<string>灵动岛宠物 1.4.0 · iOS 15.0–17.3.1 · 无根 / 隐根</string>
 		</dict>
 		<dict>
 			<key>cell</key>
