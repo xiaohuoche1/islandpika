@@ -1189,9 +1189,13 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         [hostView bringSubviewToFront:self.simulatedIslandView];
     }
 
-    // 每只宠物在跑道上的起始位置错开，避免叠在一起。
-    // 用黄金比例散开，16 只全开也不会两两挨着。
-    static const CGFloat kIPGoldenStep = 0.6180339887;
+    // 先数一遍这次到底开了几只，再按「实际只数」把跑道等分。
+    // 黄金比例只适合全部打开的情况，开三四只时会挤成一堆，所以改成等分。
+    NSInteger visibleCount = 0;
+    for (NSInteger i = 0; i < (NSInteger)self.pets.count; i++) {
+        if ([self petVisibleForStyle:i]) visibleCount++;
+    }
+    NSInteger visibleRank = 0;
 
     for (NSInteger index = 0; index < (NSInteger)self.pets.count; index++) {
         IPPikachuView *pet = self.pets[index];
@@ -1204,8 +1208,9 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
             [hostView addSubview:pet];
         }
 
-        CGFloat offset = fmod((CGFloat)index * kIPGoldenStep, 1.0);
-        CGFloat fraction = self.lapFraction + offset;
+        CGFloat slot = ((CGFloat)visibleRank + 0.5) / (CGFloat)MAX(visibleCount, 1);
+        visibleRank++;
+        CGFloat fraction = self.lapFraction + slot;
         fraction -= floor(fraction);
 
         IPBorderPoint border = IPPointOnRoundedRect(islandRect, cornerRadius, fraction);
@@ -1214,6 +1219,10 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
         // That gives depth and also stops the ears being cut off by the screen.
         CGFloat depthScale = 0.72 + border.depth * 0.32;
         CGFloat scale = 0.54 * depthScale * gIPSizeMultiplier;
+        // 只数多的时候再按间距收一点，保证相邻两只不会压在一起
+        CGFloat slotSpacing = border.perimeter / (CGFloat)MAX(visibleCount, 1);
+        CGFloat crowdScale = slotSpacing / 50.0;
+        if (scale > crowdScale) scale = MAX(crowdScale, 0.30);
         // Feet end near local y = +17. A 13-unit outward offset puts the legs
         // across the border line while keeping the body outside it.
         CGFloat outwardOffset = 13.0 * scale;
