@@ -998,7 +998,322 @@ static void IPDrawZodiacPig(CGContextRef ctx, BOOL legPhase) {
                          IPColor(0.32, 0.16, 0.14, 1.0));
 }
 
-#pragma mark - 2 自定义图片占位
+#pragma mark - 热门宠物（16..21）
+
+// 16 卡皮巴拉（水豚）：方块身子 + 大方头 + 下垂方吻 + 头顶柚子
+static void IPDrawCapybara(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.64, 0.48, 0.33, 1.0);
+    UIColor *light = IPColor(0.82, 0.69, 0.54, 1.0);
+    UIColor *dark = IPColor(0.43, 0.29, 0.18, 1.0);
+    UIColor *orange = IPColor(0.98, 0.60, 0.16, 1.0);
+    UIColor *leaf = IPColor(0.31, 0.63, 0.29, 1.0);
+    UIColor *ink = IPColor(0.15, 0.09, 0.05, 1.0);
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.4 : 0.4);
+
+    IPDrawContactShadow(ctx);
+
+    // 四条短圆柱腿
+    IPFillRoundRect(ctx, CGRectMake(-15.6, 7.0, 5.2, 8.5), 2.6, dark);
+    IPFillRoundRect(ctx, CGRectMake(-6.6, 7.0, 5.2, 8.5), 2.6, base);
+    IPFillRoundRect(ctx, CGRectMake(0.4, 7.0, 5.2, 8.5), 2.6, dark);
+    IPFillRoundRect(ctx, CGRectMake(6.4, 7.0, 5.2, 8.5), 2.6, base);
+
+    // 长条身子，几乎没有脖子
+    IPFillRoundRect(ctx, CGRectMake(-18.0, -7.0, 32.0, 15.5), 6.5, base);
+    IPFillEllipseRect(ctx, CGRectMake(-15.0, 0.5, 23.0, 7.5), light);
+
+    // 大方头，只比身子高一点点
+    IPFillRoundRect(ctx, CGRectMake(7.0, -12.0, 18.0, 13.0), 6.5, base);
+    // 往下垂的方吻
+    IPFillRoundRect(ctx, CGRectMake(16.5, -8.5, 11.0, 10.0), 4.2, light);
+    // 两个鼻孔
+    IPFillEllipseRect(ctx, CGRectMake(22.6, -5.4, 1.4, 1.4), ink);
+    IPFillEllipseRect(ctx, CGRectMake(25.2, -5.4, 1.4, 1.4), ink);
+    // 抿着的嘴
+    IPStrokeSegment(ctx, CGPointMake(18.6, -1.0), CGPointMake(25.6, -1.4), ink, 0.45);
+    // 小耳朵
+    IPFillEllipseRect(ctx, CGRectMake(8.0, -14.2, 3.6, 4.4), dark);
+    IPFillEllipseRect(ctx, CGRectMake(18.6, -15.0, 3.6, 4.4), dark);
+    // 小眼睛
+    IPFillEllipseRect(ctx, CGRectMake(12.6, -7.4, 1.8, 2.0), ink);
+    IPFillEllipseRect(ctx, CGRectMake(13.1, -6.9, 0.9, 0.9), IPColor(1, 1, 1, 0.8));
+
+    // 头顶柚子（水豚泡温泉的招牌）
+    IPFillEllipseRect(ctx, CGRectMake(12.2, -21.0, 9.2, 9.2), orange);
+    IPStrokeSegment(ctx, CGPointMake(16.8, -20.8), CGPointMake(16.8, -19.0),
+                    IPColor(1, 1, 1, 0.45), 0.35);
+    IPFillEllipseRect(ctx, CGRectMake(15.4, -22.8, 3.6, 2.6), leaf);
+}
+
+// 17 线条小狗：简笔白狗，白填充黑描边
+static void IPDrawLineDog(CGContextRef ctx, BOOL legPhase) {
+    UIColor *white = IPColor(1.00, 1.00, 1.00, 1.0);
+    UIColor *ink = IPColor(0.16, 0.16, 0.18, 1.0);
+    UIColor *pink = IPColor(1.00, 0.72, 0.76, 1.0);
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.5 : 0.5);
+
+    IPDrawContactShadow(ctx);
+
+    // 卷尾巴
+    IPStrokeQuadCurve(ctx, CGPointMake(-18.9, -7.4), CGPointMake(-17.0, -1.6),
+                      CGPointMake(-11.2, -6.3), ink, 1.4);
+
+    // 两条腿（描边用“外深内白”两层）
+    for (int i = 0; i < 2; i++) {
+        CGFloat x = (i == 0) ? -7.0 : 0.0;
+        IPFillRoundRect(ctx, CGRectMake(x - 2.6, 4.6, 5.2, 10.8), 2.6, ink);
+        IPFillRoundRect(ctx, CGRectMake(x - 2.2, 5.0, 4.4, 10.0), 2.2, white);
+    }
+
+    // 身体
+    IPFillEllipseRect(ctx, CGRectMake(-16.6, -8.6, 30.2, 18.2), ink);
+    IPFillEllipseRect(ctx, CGRectMake(-16.0, -8.0, 29.0, 17.0), white);
+
+    // 头
+    IPFillEllipseRect(ctx, CGRectMake(1.0, -17.4, 20.4, 18.8), ink);
+    IPFillEllipseRect(ctx, CGRectMake(1.6, -16.8, 19.2, 18.2), white);
+    // 垂耳
+    IPFillEllipseRect(ctx, CGRectMake(0.2, -15.2, 7.8, 13.6), ink);
+    IPFillEllipseRect(ctx, CGRectMake(0.6, -14.8, 7.0, 13.2), white);
+
+    // 眼睛
+    IPFillEllipseRect(ctx, CGRectMake(10.0, -6.0, 2.4, 2.6), ink);
+    IPFillEllipseRect(ctx, CGRectMake(10.5, -5.5, 1.1, 1.1), white);
+    // 鼻子
+    IPFillEllipseRect(ctx, CGRectMake(15.6, -3.4, 4.0, 2.8), ink);
+    IPStrokeSegment(ctx, CGPointMake(17.4, -3.2), CGPointMake(17.4, -1.8), ink, 0.6);
+    // w 嘴
+    IPStrokeQuadCurve(ctx, CGPointMake(17.2, -1.4), CGPointMake(15.6, 1.2),
+                      CGPointMake(13.6, -0.6), ink, 0.55);
+    IPStrokeQuadCurve(ctx, CGPointMake(17.2, -1.4), CGPointMake(19.6, 1.4),
+                      CGPointMake(22.0, -0.4), ink, 0.55);
+    // 腮红
+    IPFillEllipseRect(ctx, CGRectMake(4.2, -3.0, 4.2, 2.6), pink);
+}
+
+// 18 柴犬
+static void IPDrawShiba(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.92, 0.65, 0.34, 1.0);
+    UIColor *cream = IPColor(1.00, 0.97, 0.93, 1.0);
+    UIColor *dark = IPColor(0.75, 0.46, 0.17, 1.0);
+    UIColor *ink = IPColor(0.14, 0.09, 0.04, 1.0);
+    UIColor *pink = IPColor(1.00, 0.58, 0.60, 1.0);
+    CGFloat swing = legPhase ? 1.5 : -1.5;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.7 : 0.7);
+
+    IPDrawContactShadow(ctx);
+
+    // 柴犬卷尾
+    IPStrokeQuadCurve(ctx, CGPointMake(-16.8, -5.9), CGPointMake(-14.0, -16.5),
+                      CGPointMake(-6.1, -9.8), dark, 3.4);
+
+    // 四条腿 + 白爪
+    IPFillRoundRect(ctx, CGRectMake(-12.4 + swing, 5.0, 4.8, 10.0), 2.4, base);
+    IPFillRoundRect(ctx, CGRectMake(-5.4 - swing, 5.0, 4.8, 10.0), 2.4, base);
+    IPFillRoundRect(ctx, CGRectMake(0.6 + swing, 5.0, 4.8, 10.0), 2.4, base);
+    IPFillRoundRect(ctx, CGRectMake(6.6 - swing, 5.0, 4.8, 10.0), 2.4, base);
+    IPFillEllipseRect(ctx, CGRectMake(-12.2 + swing, 13.0, 4.1, 3.4), cream);
+    IPFillEllipseRect(ctx, CGRectMake(-5.2 - swing, 13.0, 4.1, 3.4), cream);
+    IPFillEllipseRect(ctx, CGRectMake(0.8 + swing, 13.0, 4.1, 3.4), cream);
+    IPFillEllipseRect(ctx, CGRectMake(6.8 - swing, 13.0, 4.1, 3.4), cream);
+
+    // 身子 + 白胸
+    IPFillEllipseRect(ctx, CGRectMake(-15.0, -9.0, 26.0, 19.0), base);
+    IPFillEllipseRect(ctx, CGRectMake(0.5, -3.5, 9.5, 11.0), cream);
+
+    // 头
+    IPFillEllipseRect(ctx, CGRectMake(2.5, -16.5, 19.0, 17.0), base);
+    // 立耳（压在头顶）
+    IPDrawTri(ctx, CGPointMake(2.0, -14.4), CGPointMake(3.4, -22.6),
+              CGPointMake(11.6, -13.0), base);
+    IPDrawTri(ctx, CGPointMake(4.4, -15.6), CGPointMake(5.2, -20.0),
+              CGPointMake(9.2, -14.8), cream);
+    IPDrawTri(ctx, CGPointMake(12.0, -14.6), CGPointMake(15.6, -23.4),
+              CGPointMake(22.4, -12.8), base);
+    IPDrawTri(ctx, CGPointMake(14.6, -16.0), CGPointMake(16.0, -21.0),
+              CGPointMake(19.8, -14.6), cream);
+
+    // 白吻部 + 白脸颊 + 白眉点
+    IPFillEllipseRect(ctx, CGRectMake(13.0, -7.0, 11.4, 8.8), cream);
+    IPFillEllipseRect(ctx, CGRectMake(4.0, -5.0, 6.6, 5.6), cream);
+    IPFillEllipseRect(ctx, CGRectMake(6.8, -13.4, 3.2, 2.6), cream);
+    IPFillEllipseRect(ctx, CGRectMake(14.6, -12.8, 2.8, 2.4), cream);
+
+    // 眼睛
+    IPFillEllipseRect(ctx, CGRectMake(9.8, -10.2, 2.1, 2.2), ink);
+    IPFillEllipseRect(ctx, CGRectMake(10.3, -9.8, 1.1, 1.1), IPColor(1, 1, 1, 0.8));
+    // 黑鼻头 + 笑嘴 + 舌头
+    IPFillRoundRect(ctx, CGRectMake(19.8, -5.4, 4.6, 3.6), 1.7, ink);
+    IPStrokeSegment(ctx, CGPointMake(22.0, -2.0), CGPointMake(21.8, -1.0), ink, 0.55);
+    IPStrokeQuadCurve(ctx, CGPointMake(21.8, -1.0), CGPointMake(19.4, 2.0),
+                      CGPointMake(16.6, -0.6), ink, 0.55);
+    IPStrokeQuadCurve(ctx, CGPointMake(21.8, -1.0), CGPointMake(23.8, 1.6),
+                      CGPointMake(25.4, -0.8), ink, 0.55);
+    IPFillRoundRect(ctx, CGRectMake(21.4, 1.4, 3.4, 4.2), 1.7, pink);
+}
+
+// 19 胖橘猫
+static void IPDrawOrangeCat(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(1.00, 0.67, 0.31, 1.0);
+    UIColor *light = IPColor(1.00, 0.89, 0.71, 1.0);
+    UIColor *dark = IPColor(0.85, 0.46, 0.14, 1.0);
+    UIColor *ink = IPColor(0.16, 0.09, 0.04, 1.0);
+    UIColor *pink = IPColor(1.00, 0.65, 0.67, 1.0);
+    CGFloat swing = legPhase ? 1.4 : -1.4;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.6 : 0.6);
+
+    IPDrawContactShadow(ctx);
+
+    // 竖着翘的粗尾巴
+    IPStrokeQuadCurve(ctx, CGPointMake(-13.7, -4.9), CGPointMake(-9.0, -13.8),
+                      CGPointMake(-5.2, -9.0), dark, 3.8);
+
+    // 四条腿
+    IPFillRoundRect(ctx, CGRectMake(-12.5 + swing, 5.0, 5.0, 10.0), 2.5, dark);
+    IPFillRoundRect(ctx, CGRectMake(-5.5 - swing, 5.0, 5.0, 10.0), 2.5, dark);
+    IPFillRoundRect(ctx, CGRectMake(0.5 + swing, 5.0, 5.0, 10.0), 2.5, dark);
+    IPFillRoundRect(ctx, CGRectMake(6.5 - swing, 5.0, 5.0, 10.0), 2.5, dark);
+    IPFillEllipseRect(ctx, CGRectMake(-12.3 + swing, 12.6, 4.3, 3.6), base);
+    IPFillEllipseRect(ctx, CGRectMake(-5.3 - swing, 12.6, 4.3, 3.6), base);
+    IPFillEllipseRect(ctx, CGRectMake(0.7 + swing, 12.6, 4.3, 3.6), base);
+    IPFillEllipseRect(ctx, CGRectMake(6.7 - swing, 12.6, 4.3, 3.6), base);
+
+    // 圆滚滚身子 + 浅肚 + 虎斑
+    IPFillEllipseRect(ctx, CGRectMake(-16.0, -10.0, 29.0, 21.0), base);
+    IPFillEllipseRect(ctx, CGRectMake(-10.0, 1.0, 15.0, 9.0), light);
+    IPStrokeSegment(ctx, CGPointMake(-12.0, -9.4), CGPointMake(-13.3, -3.2), dark, 0.9);
+    IPStrokeSegment(ctx, CGPointMake(-7.5, -9.4), CGPointMake(-8.8, -3.2), dark, 0.9);
+    IPStrokeSegment(ctx, CGPointMake(-3.0, -9.4), CGPointMake(-4.3, -3.2), dark, 0.9);
+
+    // 头
+    IPFillEllipseRect(ctx, CGRectMake(2.0, -16.0, 19.0, 18.0), base);
+    // 尖耳
+    IPDrawTri(ctx, CGPointMake(2.6, -13.6), CGPointMake(4.2, -22.4),
+              CGPointMake(9.4, -13.6), base);
+    IPDrawTri(ctx, CGPointMake(3.9, -14.4), CGPointMake(5.2, -19.6),
+              CGPointMake(7.6, -14.2), pink);
+    IPDrawTri(ctx, CGPointMake(12.8, -14.6), CGPointMake(16.2, -23.0),
+              CGPointMake(20.4, -12.6), base);
+    IPDrawTri(ctx, CGPointMake(14.4, -15.0), CGPointMake(16.0, -20.2),
+              CGPointMake(18.8, -13.4), pink);
+
+    // 浅色吻部
+    IPFillEllipseRect(ctx, CGRectMake(12.2, -5.6, 11.2, 7.8), light);
+
+    // 眯着的笑眼
+    IPStrokeQuadCurve(ctx, CGPointMake(7.9, -8.8), CGPointMake(10.5, -12.2),
+                      CGPointMake(13.1, -8.8), ink, 0.75);
+    IPStrokeQuadCurve(ctx, CGPointMake(14.7, -9.0), CGPointMake(16.8, -12.4),
+                      CGPointMake(18.9, -9.2), ink, 0.75);
+
+    // 粉鼻 + w 嘴 + 胡须 + 腮红
+    IPDrawTri(ctx, CGPointMake(18.2, -4.0), CGPointMake(21.4, -4.0),
+              CGPointMake(19.8, -1.7), pink);
+    IPStrokeQuadCurve(ctx, CGPointMake(19.8, -1.7), CGPointMake(17.8, 1.8),
+                      CGPointMake(15.8, -0.4), ink, 0.55);
+    IPStrokeQuadCurve(ctx, CGPointMake(19.8, -1.7), CGPointMake(21.8, 1.8),
+                      CGPointMake(23.8, -0.4), ink, 0.55);
+    IPStrokeSegment(ctx, CGPointMake(23.0, -2.6), CGPointMake(28.2, -4.2), ink, 0.35);
+    IPStrokeSegment(ctx, CGPointMake(23.4, -1.2), CGPointMake(28.8, 0.2), ink, 0.35);
+    IPFillEllipseRect(ctx, CGRectMake(4.4, -2.6, 4.2, 2.8), IPColor(1.0, 0.59, 0.59, 0.35));
+}
+
+// 20 大熊猫（正面坐姿 + 手里一根竹子）
+static void IPDrawPanda(CGContextRef ctx, BOOL legPhase) {
+    UIColor *white = IPColor(1.00, 1.00, 1.00, 1.0);
+    UIColor *black = IPColor(0.13, 0.13, 0.16, 1.0);
+    UIColor *grey = IPColor(0.73, 0.73, 0.78, 1.0);
+    UIColor *bamboo = IPColor(0.41, 0.71, 0.35, 1.0);
+    UIColor *bambooDark = IPColor(0.24, 0.53, 0.24, 1.0);
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.4 : 0.4);
+
+    IPDrawContactShadow(ctx);
+
+    // 黑腿（正面坐着）
+    IPFillRoundRect(ctx, CGRectMake(-11.0, 8.0, 6.0, 8.0), 3.0, black);
+    IPFillRoundRect(ctx, CGRectMake(5.0, 8.0, 6.0, 8.0), 3.0, black);
+
+    // 白身子（淡灰描边，白底上要看得见）
+    IPFillEllipseRect(ctx, CGRectMake(-12.35, -2.35, 24.7, 15.7), grey);
+    IPFillEllipseRect(ctx, CGRectMake(-12.0, -2.0, 24.0, 15.0), white);
+
+    // 黑手臂
+    IPFillRoundRect(ctx, CGRectMake(-13.0, -1.0, 7.0, 11.0), 3.2, black);
+    IPFillRoundRect(ctx, CGRectMake(6.5, -1.5, 6.5, 11.0), 3.2, black);
+
+    // 竹子
+    IPFillRoundRect(ctx, CGRectMake(3.0, -6.0, 2.4, 16.0), 1.1, bamboo);
+    IPFillEllipseRect(ctx, CGRectMake(5.0, -8.6, 4.4, 3.2), bamboo);
+    IPStrokeSegment(ctx, CGPointMake(3.4, -2.0), CGPointMake(5.0, -1.8), bambooDark, 0.4);
+
+    // 黑耳朵
+    IPFillEllipseRect(ctx, CGRectMake(-0.6, -23.0, 7.0, 7.4), black);
+    IPFillEllipseRect(ctx, CGRectMake(13.6, -23.4, 7.0, 7.4), black);
+
+    // 白头
+    IPFillEllipseRect(ctx, CGRectMake(-1.35, -20.35, 22.7, 24.7), grey);
+    IPFillEllipseRect(ctx, CGRectMake(-1.0, -20.0, 22.0, 24.0), white);
+
+    // 黑眼圈 + 眼珠
+    IPFillEllipseRect(ctx, CGRectMake(2.0, -15.0, 7.6, 8.4), black);
+    IPFillEllipseRect(ctx, CGRectMake(4.6, -12.4, 3.0, 3.2), white);
+    IPFillEllipseRect(ctx, CGRectMake(5.2, -11.8, 1.4, 1.6), black);
+    IPFillEllipseRect(ctx, CGRectMake(10.6, -15.4, 7.6, 8.2), black);
+    IPFillEllipseRect(ctx, CGRectMake(12.8, -12.8, 2.8, 3.2), white);
+    IPFillEllipseRect(ctx, CGRectMake(13.4, -12.2, 1.2, 1.4), black);
+
+    // 鼻子 + 嘴
+    IPFillRoundRect(ctx, CGRectMake(7.4, -4.6, 4.8, 3.6), 1.4, black);
+    IPStrokeSegment(ctx, CGPointMake(9.8, -1.0), CGPointMake(9.8, 0.4), black, 0.45);
+    IPStrokeQuadCurve(ctx, CGPointMake(9.8, 0.2), CGPointMake(8.0, 3.2),
+                      CGPointMake(5.6, 0.6), black, 0.5);
+    IPStrokeQuadCurve(ctx, CGPointMake(9.8, 0.2), CGPointMake(11.8, 3.2),
+                      CGPointMake(14.0, 0.6), black, 0.5);
+}
+
+// 21 小黄鸭
+static void IPDrawDuck(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(1.00, 0.83, 0.21, 1.0);
+    UIColor *light = IPColor(1.00, 0.94, 0.62, 1.0);
+    UIColor *deep = IPColor(0.91, 0.65, 0.09, 1.0);
+    UIColor *beak = IPColor(0.98, 0.57, 0.15, 1.0);
+    UIColor *ink = IPColor(0.18, 0.11, 0.04, 1.0);
+    CGFloat swing = legPhase ? 1.5 : -1.5;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.6 : 0.6);
+
+    IPDrawContactShadow(ctx);
+
+    // 小脚丫
+    IPStrokeSegment(ctx, CGPointMake(-3.0, 9.0), CGPointMake(-3.0 + swing, 16.0), beak, 0.85);
+    IPStrokeSegment(ctx, CGPointMake(3.0, 9.0), CGPointMake(3.0 - swing, 16.0), beak, 0.85);
+    IPDrawTri(ctx, CGPointMake(-3.0 + swing - 3.2, 16.4), CGPointMake(-3.0 + swing + 3.2, 16.4),
+              CGPointMake(-3.0 + swing, 13.2), beak);
+    IPDrawTri(ctx, CGPointMake(3.0 - swing - 3.2, 16.4), CGPointMake(3.0 - swing + 3.2, 16.4),
+              CGPointMake(3.0 - swing, 13.2), beak);
+
+    // 身子 + 翘尾 + 翅膀
+    IPFillEllipseRect(ctx, CGRectMake(-15.0, -8.0, 30.0, 19.0), base);
+    IPDrawTri(ctx, CGPointMake(-14.0, -6.0), CGPointMake(-21.0, -11.0),
+              CGPointMake(-12.0, 0.0), deep);
+    IPFillEllipseRect(ctx, CGRectMake(-9.0, -3.0, 16.0, 11.0), light);
+
+    // 头
+    IPFillEllipseRect(ctx, CGRectMake(3.0, -17.0, 16.0, 16.0), base);
+    // 嘴：上下两片，短一点才像鸭
+    IPDrawTri(ctx, CGPointMake(16.8, -9.4), CGPointMake(24.0, -7.6),
+              CGPointMake(16.8, -4.6), beak);
+    IPDrawTri(ctx, CGPointMake(16.8, -4.8), CGPointMake(23.6, -6.2),
+              CGPointMake(16.8, -3.0), deep);
+    IPStrokeSegment(ctx, CGPointMake(18.4, -6.6), CGPointMake(22.6, -6.6),
+                    IPColor(1, 1, 1, 0.35), 0.3);
+    // 眼 + 腮红
+    IPFillEllipseRect(ctx, CGRectMake(12.2, -11.4, 2.2, 2.4), ink);
+    IPFillEllipseRect(ctx, CGRectMake(12.7, -10.9, 1.1, 1.1), IPColor(1, 1, 1, 0.8));
+    IPFillEllipseRect(ctx, CGRectMake(8.0, -6.4, 4.0, 3.0), IPColor(1.0, 0.62, 0.52, 0.43));
+    // 头顶呆毛
+    IPStrokeQuadCurve(ctx, CGPointMake(7.4, -18.4), CGPointMake(10.6, -22.6),
+                      CGPointMake(13.4, -18.6), deep, 0.7);
+}
 
 static void IPDrawPhotoPlaceholder(CGContextRef ctx) {
     UIColor *frame = IPColor(0.86, 0.87, 0.90, 1.0);
@@ -1026,6 +1341,18 @@ void IPPetArtDraw(CGContextRef ctx, NSInteger style, BOOL legPhase) {
         case IPPetStyleCustom: IPDrawPhotoPlaceholder(ctx); break;
         case IPPetStyleDino: IPDrawDino(ctx, legPhase); break;
         default:
+            if (style >= IPPetStyleHotBase && style < IPPetStyleCount) {
+                switch (style - IPPetStyleHotBase) {
+                    case 0: IPDrawCapybara(ctx, legPhase); break;
+                    case 1: IPDrawLineDog(ctx, legPhase); break;
+                    case 2: IPDrawShiba(ctx, legPhase); break;
+                    case 3: IPDrawOrangeCat(ctx, legPhase); break;
+                    case 4: IPDrawPanda(ctx, legPhase); break;
+                    case 5: IPDrawDuck(ctx, legPhase); break;
+                    default: break;
+                }
+                break;
+            }
             switch (style - IPPetStyleZodiacBase) {
                 case 0: IPDrawZodiacMouse(ctx, legPhase); break;
                 case 1: IPDrawZodiacOx(ctx, legPhase); break;

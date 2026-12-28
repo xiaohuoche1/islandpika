@@ -19,6 +19,8 @@ static BOOL gIPPig = NO;
 static BOOL gIPDino = NO;
 // 十二生肖（0 鼠 … 11 猪），和 IPPetArt.h 的编号一一对应
 static BOOL gIPZodiac[12];
+// 热门宠物（0 卡皮巴拉 1 线条小狗 2 柴犬 3 胖橘猫 4 大熊猫 5 小黄鸭）
+static BOOL gIPHot[IPPetStyleHotCount];
 static BOOL gIPSimulatedIsland = YES;
 static BOOL gIPUseCustomImage = NO;
 static BOOL gIPInteractive = YES;
@@ -129,6 +131,11 @@ static void IPReloadPreferences(void) {
         NSString *key = [NSString stringWithFormat:@"zodiac%dEnabled", i];
         NSNumber *value = IPPrefValue(key);
         gIPZodiac[i] = [value isKindOfClass:[NSNumber class]] ? value.boolValue : NO;
+    }
+    for (int i = 0; i < IPPetStyleHotCount; i++) {
+        NSString *key = [NSString stringWithFormat:@"hot%dEnabled", i];
+        NSNumber *value = IPPrefValue(key);
+        gIPHot[i] = [value isKindOfClass:[NSNumber class]] ? value.boolValue : NO;
     }
     gIPSimulatedIsland = [simulatedIsland isKindOfClass:[NSNumber class]]
         ? simulatedIsland.boolValue : YES;
@@ -1052,7 +1059,10 @@ static IPBorderPoint IPPointOnRoundedRect(CGRect rect, CGFloat cornerRadius, CGF
     if (style == 1) return gIPPig;
     if (style == 2) return gIPUseCustomImage && gIPCustomImage != nil;
     if (style == 3) return gIPDino;
-    if (style >= IPPetStyleZodiacBase && style < IPPetStyleCount) {
+    if (style >= IPPetStyleHotBase && style < IPPetStyleCount) {
+        return gIPHot[style - IPPetStyleHotBase];
+    }
+    if (style >= IPPetStyleZodiacBase && style < IPPetStyleHotBase) {
         return gIPZodiac[style - IPPetStyleZodiacBase];
     }
     return NO;

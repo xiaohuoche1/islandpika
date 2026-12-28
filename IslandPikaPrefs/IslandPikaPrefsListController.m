@@ -9,7 +9,7 @@
 
 static NSString * const kIPDomain = @"com.jiboteng.islandpika";
 static NSString * const kIPNotification = @"com.jiboteng.islandpika/preferences.changed";
-static NSString * const kIPVersion = @"1.7.1";
+static NSString * const kIPVersion = @"1.8.0";
 static NSString * const kIPSeenVersionKey = @"seenVersion";
 static NSString * const kIPRepoURLString = @"https://xiaohuoche1.github.io/jibo-repo/";
 
@@ -60,6 +60,11 @@ forRowAtIndexPath:(NSIndexPath *)indexPath;
 }
 
 - (NSArray<NSString *> *)changelogForVersion:(NSString *)version {
+    if ([version isEqualToString:@"1.8.0"]) {
+        return @[ @"新增「热门宠物」分组：卡皮巴拉、线条小狗、柴犬、胖橘猫、大熊猫、小黄鸭，六只各一个开关",
+                  @"热门宠物同样排成三列卡片，带预览图，两行六只一排排好，放在小恐龙下面",
+                  @"每只都是纯代码矢量绘制：水豚头顶柚子、线条小狗黑描边、熊猫抱竹子、小黄鸭翘尾巴" ];
+    }
     if ([version isEqualToString:@"1.7.1"]) {
         return @[ @"重画虎：琥珀色眼睛、白吻部、前额「王」字上移，身上虎纹加深，不再像花猫",
                   @"重画龙：身体改成蛇形长身 + 鹿角分叉 + 龙须飘到身后 + 金色背鳍与腹甲 + 红鬃，和小恐龙彻底分开",
@@ -270,6 +275,23 @@ forRowAtIndexPath:(NSIndexPath *)indexPath;
         for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
             NSString *key = [NSString stringWithFormat:@"zodiac%ldEnabled", (long)i];
             NSInteger style = IPPetStyleForZodiac(i);
+            [items addObject:@{
+                @"style": @(style),
+                @"key": key,
+                @"title": titles[(NSUInteger)i],
+                @"image": [self ipPreviewForStyle:style] ?: [UIImage new],
+                @"on": @([self ipPrefBoolForKey:key fallback:NO]),
+            }];
+        }
+        return items;
+    }
+
+    if ([gridID isEqualToString:@"hot"]) {
+        NSArray<NSString *> *titles = @[ @"卡皮巴拉", @"线条小狗", @"柴犬",
+                                         @"胖橘猫", @"大熊猫", @"小黄鸭" ];
+        for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
+            NSString *key = [NSString stringWithFormat:@"hot%ldEnabled", (long)i];
+            NSInteger style = IPPetStyleForHot(i);
             [items addObject:@{
                 @"style": @(style),
                 @"key": key,
@@ -565,6 +587,13 @@ didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> 
     for (NSString *key in defaults) {
         CFPreferencesSetAppValue((__bridge CFStringRef)key,
                                  (__bridge CFPropertyListRef)defaults[key],
+                                 (__bridge CFStringRef)kIPDomain);
+    }
+    // 热门宠物默认全关
+    for (NSInteger i = 0; i < IPPetStyleHotCount; i++) {
+        NSString *key = [NSString stringWithFormat:@"hot%ldEnabled", (long)i];
+        CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                                 (__bridge CFPropertyListRef)@NO,
                                  (__bridge CFStringRef)kIPDomain);
     }
     // 十二生肖默认全关

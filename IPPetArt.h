@@ -7,8 +7,10 @@ static const NSInteger IPPetStylePikachu = 0;
 static const NSInteger IPPetStylePig = 1;
 static const NSInteger IPPetStyleCustom = 2;
 static const NSInteger IPPetStyleDino = 3;
-static const NSInteger IPPetStyleZodiacBase = 4;
-static const NSInteger IPPetStyleCount = 16;
+static const NSInteger IPPetStyleZodiacBase = 4;   // 4..15 十二生肖
+static const NSInteger IPPetStyleHotBase = 16;     // 16..21 热门宠物
+static const NSInteger IPPetStyleHotCount = 6;
+static const NSInteger IPPetStyleCount = 22;
 
 NS_INLINE UIColor *IPPetColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     return [UIColor colorWithRed:r green:g blue:b alpha:a];
@@ -16,6 +18,10 @@ NS_INLINE UIColor *IPPetColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
 
 NS_INLINE NSInteger IPPetStyleForZodiac(NSInteger zodiacIndex) {
     return IPPetStyleZodiacBase + zodiacIndex;
+}
+
+NS_INLINE NSInteger IPPetStyleForHot(NSInteger hotIndex) {
+    return IPPetStyleHotBase + hotIndex;
 }
 
 // 在已经平移到宠物中心的上下文里画一只宠物，脚底大约落在 y = +17。

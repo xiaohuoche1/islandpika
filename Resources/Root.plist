@@ -124,6 +124,46 @@
 			<key>cell</key>
 			<string>PSGroupCell</string>
 			<key>label</key>
+			<string>热门宠物</string>
+			<key>footerText</key>
+			<string>最近很火的六只：卡皮巴拉泡温泉、线条小狗、柴犬、胖橘猫、大熊猫、小黄鸭，各一个开关，可以随手换着养。</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>热门宠物</string>
+			<key>key</key>
+			<string>ipGridHot0</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>default</key>
+			<true/>
+			<key>ipGrid</key>
+			<string>hot</string>
+			<key>ipGridStart</key>
+			<integer>0</integer>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>热门宠物</string>
+			<key>key</key>
+			<string>ipGridHot3</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>default</key>
+			<true/>
+			<key>ipGrid</key>
+			<string>hot</string>
+			<key>ipGridStart</key>
+			<integer>3</integer>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
 			<string>自定义图片</string>
 			<key>footerText</key>
 			<string>点「从相册选择图片」打开系统相册。如果相册在这个界面打不开，就在「照片」里长按图片选「拷贝」，再点「从剪贴板使用图片」。建议用透明底 PNG。</string>
@@ -656,7 +696,7 @@
 			<key>label</key>
 			<string></string>
 			<key>footerText</key>
-			<string>灵动岛宠物 1.7.1 · iOS 15.0–17.3.1 · 无根 / 隐根</string>
+			<string>灵动岛宠物 1.8.0 · iOS 15.0–17.3.1 · 无根 / 隐根</string>
 		</dict>
 		<dict>
 			<key>cell</key>
