@@ -32,63 +32,93 @@
 			<key>label</key>
 			<string>宠物</string>
 			<key>footerText</key>
-			<string>皮卡丘、开心猪、自定义图片各自独立开关，可以同时出现，也可以只留一只。</string>
+			<string>每只宠物一张卡：前面是它的样子，下面一个开关，点卡片也能开关。可以同时开好几只，也可以只留一只。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>label</key>
-			<string>皮卡丘</string>
+			<string>宠物</string>
 			<key>key</key>
-			<string>pikachuEnabled</string>
+			<string>ipGridPets</string>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
 			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>ipGrid</key>
+			<string>pets</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSGroupCell</string>
+			<key>label</key>
+			<string>十二生肖</string>
+			<key>footerText</key>
+			<string>鼠牛虎兔龙蛇马羊猴鸡狗猪，十二只都是纯代码画的，一只一个开关。十几只一起开也不会叠在一起。</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>label</key>
-			<string>开心猪</string>
+			<string>十二生肖</string>
 			<key>key</key>
-			<string>pigEnabled</string>
+			<string>ipGridZodiac0</string>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
-			<false/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<true/>
+			<key>ipGrid</key>
+			<string>zodiac</string>
+			<key>ipGridStart</key>
+			<integer>0</integer>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>label</key>
-			<string>小恐龙</string>
+			<string>十二生肖</string>
 			<key>key</key>
-			<string>dinoEnabled</string>
+			<string>ipGridZodiac1</string>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
-			<false/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<true/>
+			<key>ipGrid</key>
+			<string>zodiac</string>
+			<key>ipGridStart</key>
+			<integer>3</integer>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
 			<key>label</key>
-			<string>自定义图片</string>
+			<string>十二生肖</string>
 			<key>key</key>
-			<string>useCustomImage</string>
+			<string>ipGridZodiac2</string>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
-			<false/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<true/>
+			<key>ipGrid</key>
+			<string>zodiac</string>
+			<key>ipGridStart</key>
+			<integer>6</integer>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>label</key>
+			<string>十二生肖</string>
+			<key>key</key>
+			<string>ipGridZodiac3</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>default</key>
+			<true/>
+			<key>ipGrid</key>
+			<string>zodiac</string>
+			<key>ipGridStart</key>
+			<integer>9</integer>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -626,7 +656,7 @@
 			<key>label</key>
 			<string></string>
 			<key>footerText</key>
-			<string>灵动岛宠物 1.6.1 · iOS 15.0–17.3.1 · 无根 / 隐根</string>
+			<string>灵动岛宠物 1.7.0 · iOS 15.0–17.3.1 · 无根 / 隐根</string>
 		</dict>
 		<dict>
 			<key>cell</key>

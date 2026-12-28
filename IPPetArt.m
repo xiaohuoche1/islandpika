@@ -1,0 +1,950 @@
+#import "IPPetArt.h"
+
+// 宠物矢量绘制：SpringBoard 跑道和设置页预览共用这一份。
+// 只用 CoreGraphics / UIBezierPath / UIColor，不用字符串、不用 block。
+
+#pragma mark - 基础工具
+
+static UIColor *IPColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
+    return [UIColor colorWithRed:r green:g blue:b alpha:a];
+}
+
+static void IPFillEllipseRect(CGContextRef ctx, CGRect rect, UIColor *fill) {
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, fill.CGColor);
+    CGContextFillEllipseInRect(ctx, rect);
+    CGContextRestoreGState(ctx);
+}
+
+static void IPStrokeEllipseRect(CGContextRef ctx, CGRect rect, UIColor *stroke, CGFloat width) {
+    CGContextSaveGState(ctx);
+    CGContextSetStrokeColorWithColor(ctx, stroke.CGColor);
+    CGContextSetLineWidth(ctx, width);
+    CGContextStrokeEllipseInRect(ctx, rect);
+    CGContextRestoreGState(ctx);
+}
+
+static void IPFillRoundRect(CGContextRef ctx, CGRect rect, CGFloat radius, UIColor *fill) {
+    CGContextSaveGState(ctx);
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect cornerRadius:radius];
+    [fill setFill];
+    [path fill];
+    CGContextRestoreGState(ctx);
+}
+
+static void IPStrokeSegment(CGContextRef ctx, CGPoint a, CGPoint b,
+                            UIColor *color, CGFloat width) {
+    CGContextSaveGState(ctx);
+    CGContextSetStrokeColorWithColor(ctx, color.CGColor);
+    CGContextSetLineWidth(ctx, width);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, a.x, a.y);
+    CGContextAddLineToPoint(ctx, b.x, b.y);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+}
+
+static void IPStrokeQuadCurve(CGContextRef ctx, CGPoint a, CGPoint control, CGPoint b,
+                              UIColor *color, CGFloat width) {
+    CGContextSaveGState(ctx);
+    CGContextSetStrokeColorWithColor(ctx, color.CGColor);
+    CGContextSetLineWidth(ctx, width);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, a.x, a.y);
+    CGContextAddQuadCurveToPoint(ctx, control.x, control.y, b.x, b.y);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+}
+
+static void IPDrawContactShadow(CGContextRef ctx) {
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, IPColor(0, 0, 0, 0.24).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(-17, 12.5, 34, 6));
+    CGContextRestoreGState(ctx);
+}
+
+static void IPDrawEyeDot(CGContextRef ctx, CGFloat x, CGFloat y, CGFloat r, UIColor *ink) {
+    IPFillEllipseRect(ctx, CGRectMake(x - r, y - r, r * 2.0, r * 2.0), ink);
+    IPFillEllipseRect(ctx, CGRectMake(x - r * 0.30, y - r * 0.72, r * 0.9, r * 0.9),
+                      IPColor(1, 1, 1, 0.92));
+}
+
+// 四条腿，前后交替摆动；xs 是四条腿的横坐标
+static void IPDrawLegSet(CGContextRef ctx, UIColor *color, CGFloat swing,
+                         const CGFloat *xs, NSUInteger count,
+                         CGFloat y, CGFloat height, CGFloat width) {
+    for (NSUInteger i = 0; i < count; i++) {
+        CGFloat phase = (i == 0 || i == count - 1) ? swing : -swing;
+        UIBezierPath *leg = [UIBezierPath bezierPathWithRoundedRect:
+            CGRectMake(xs[i] + phase - width / 2.0, y, width, height)
+                                                    cornerRadius:width / 2.0];
+        [color setFill];
+        [leg fill];
+    }
+}
+
+static void IPDrawFourLegs(CGContextRef ctx, UIColor *color, CGFloat swing) {
+    CGFloat xs[4] = { -8.0, -2.5, 4.0, 9.5 };
+    IPDrawLegSet(ctx, color, swing, xs, 4, 7.0, 9.2, 3.8);
+}
+
+// 小角：从 base 点往 angle 方向长 length，宽 width
+static void IPDrawHorn(CGContextRef ctx, CGPoint base, CGFloat length, CGFloat width,
+                       CGFloat angle, UIColor *color) {
+    CGContextSaveGState(ctx);
+    CGContextTranslateCTM(ctx, base.x, base.y);
+    CGContextRotateCTM(ctx, angle);
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:
+        CGRectMake(-length * 0.15, -length, width, length) cornerRadius:width / 2.0];
+    [color setFill];
+    [path fill];
+    CGContextRestoreGState(ctx);
+}
+
+static void IPDrawTri(CGContextRef ctx, CGPoint a, CGPoint b, CGPoint c, UIColor *fill) {
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, fill.CGColor);
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, a.x, a.y);
+    CGContextAddLineToPoint(ctx, b.x, b.y);
+    CGContextAddLineToPoint(ctx, c.x, c.y);
+    CGContextClosePath(ctx);
+    CGContextFillPath(ctx);
+    CGContextRestoreGState(ctx);
+}
+
+static void IPDrawGradientEllipse(CGContextRef ctx, CGRect rect,
+                                  UIColor *light, UIColor *base, UIColor *dark) {
+    CGContextSaveGState(ctx);
+    CGContextAddEllipseInRect(ctx, rect);
+    CGContextClip(ctx);
+
+    CGColorSpaceRef colorSpace = CGColorSpaceCreateDeviceRGB();
+    NSArray *colors = @[(id)light.CGColor, (id)base.CGColor, (id)dark.CGColor];
+    CGFloat locations[] = {0.0, 0.55, 1.0};
+    CGGradientRef gradient = CGGradientCreateWithColors(colorSpace,
+                                                         (__bridge CFArrayRef)colors,
+                                                         locations);
+    CGPoint center = CGPointMake(CGRectGetMinX(rect) + CGRectGetWidth(rect) * 0.34,
+                                 CGRectGetMinY(rect) + CGRectGetHeight(rect) * 0.28);
+    CGFloat radius = MAX(CGRectGetWidth(rect), CGRectGetHeight(rect)) * 0.78;
+    CGContextDrawRadialGradient(ctx, gradient, center, 1.0, center, radius,
+                                kCGGradientDrawsAfterEndLocation);
+    CGGradientRelease(gradient);
+    CGColorSpaceRelease(colorSpace);
+    CGContextRestoreGState(ctx);
+}
+
+static void IPDrawCapsule(CGContextRef ctx, CGPoint center, CGFloat length,
+                          CGFloat width, CGFloat angle, UIColor *fill) {
+    CGContextSaveGState(ctx);
+    CGContextTranslateCTM(ctx, center.x, center.y);
+    CGContextRotateCTM(ctx, angle);
+    CGRect rect = CGRectMake(-length / 2.0, -width / 2.0, length, width);
+    UIBezierPath *path = [UIBezierPath bezierPathWithRoundedRect:rect
+                                                    cornerRadius:width / 2.0];
+    [fill setFill];
+    [path fill];
+    CGContextRestoreGState(ctx);
+}
+
+static void IPDrawPolygon(CGContextRef ctx, const CGPoint *points, NSUInteger count,
+                          UIColor *fill, UIColor *stroke) {
+    if (count < 3) return;
+    CGContextSaveGState(ctx);
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, points[0].x, points[0].y);
+    for (NSUInteger i = 1; i < count; i++) {
+        CGContextAddLineToPoint(ctx, points[i].x, points[i].y);
+    }
+    CGContextClosePath(ctx);
+    CGContextSetFillColorWithColor(ctx, fill.CGColor);
+    CGContextFillPath(ctx);
+
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, points[0].x, points[0].y);
+    for (NSUInteger i = 1; i < count; i++) {
+        CGContextAddLineToPoint(ctx, points[i].x, points[i].y);
+    }
+    CGContextClosePath(ctx);
+    CGContextSetStrokeColorWithColor(ctx, stroke.CGColor);
+    CGContextSetLineWidth(ctx, 0.7);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+}
+
+#pragma mark - 0 皮卡丘
+
+static void IPDrawPikachu(CGContextRef ctx, BOOL legPhase) {
+    UIColor *lightYellow = IPColor(1.00, 0.96, 0.58, 1.0);
+    UIColor *yellow = IPColor(1.00, 0.82, 0.12, 1.0);
+    UIColor *darkYellow = IPColor(0.92, 0.62, 0.04, 1.0);
+    UIColor *farYellow = IPColor(0.88, 0.60, 0.05, 1.0);
+    UIColor *brown = IPColor(0.48, 0.27, 0.08, 1.0);
+    UIColor *black = IPColor(0.05, 0.04, 0.03, 1.0);
+    UIColor *red = IPColor(0.94, 0.12, 0.10, 1.0);
+
+    CGFloat swing = legPhase ? 0.48 : -0.48;
+    CGFloat bob = legPhase ? -0.7 : 0.7;
+    CGContextTranslateCTM(ctx, 0, bob);
+
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, IPColor(0, 0, 0, 0.24).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(-17, 12.5, 34, 6));
+    CGContextRestoreGState(ctx);
+
+    CGPoint tail[] = {
+        CGPointMake(-12, 1), CGPointMake(-24, -3), CGPointMake(-19, 3),
+        CGPointMake(-30, 0), CGPointMake(-23, 11), CGPointMake(-18, 6),
+        CGPointMake(-11, 9)
+    };
+    IPDrawPolygon(ctx, tail, 7, yellow, IPColor(0.55, 0.32, 0.02, 0.35));
+    CGPoint tailBase[] = {
+        CGPointMake(-14, 3), CGPointMake(-18, 6),
+        CGPointMake(-13, 10), CGPointMake(-10, 7)
+    };
+    IPDrawPolygon(ctx, tailBase, 4, brown, IPColor(0.30, 0.16, 0.03, 0.35));
+
+    IPDrawCapsule(ctx, CGPointMake(5, -12), 24, 6.0, 0.62, farYellow);
+    IPDrawCapsule(ctx, CGPointMake(-2, -16.5), 9, 6.0, 0.62, black);
+    IPDrawCapsule(ctx, CGPointMake(10, 10), 13, 5.0, M_PI_2 - swing, farYellow);
+    IPDrawCapsule(ctx, CGPointMake(-11, 10), 13, 5.0, M_PI_2 + swing, farYellow);
+
+    CGContextSaveGState(ctx);
+    CGContextSetShadowWithColor(ctx, CGSizeMake(1.5, 2.5), 3.0,
+                                IPColor(0, 0, 0, 0.28).CGColor);
+    IPDrawGradientEllipse(ctx, CGRectMake(-19, -9, 35, 21),
+                          lightYellow, yellow, darkYellow);
+    CGContextRestoreGState(ctx);
+
+    IPDrawCapsule(ctx, CGPointMake(-10, -6), 10, 3.0, 0.82, brown);
+    IPDrawCapsule(ctx, CGPointMake(-15, -2.5), 9, 3.0, 0.82, brown);
+
+    IPDrawCapsule(ctx, CGPointMake(8, -11), 23, 6.4, 0.55, yellow);
+    IPDrawCapsule(ctx, CGPointMake(0.5, -15.5), 9, 6.4, 0.55, black);
+
+    IPDrawGradientEllipse(ctx, CGRectMake(3, -14, 23, 21),
+                          lightYellow, yellow, darkYellow);
+    IPDrawGradientEllipse(ctx, CGRectMake(15, -5, 13, 10),
+                          IPColor(1.0, 0.98, 0.72, 1.0),
+                          IPColor(1.0, 0.88, 0.28, 1.0),
+                          yellow);
+
+    IPDrawGradientEllipse(ctx, CGRectMake(16, -1, 8.5, 8.5),
+                          IPColor(1.0, 0.42, 0.34, 1.0), red,
+                          IPColor(0.72, 0.05, 0.05, 1.0));
+    CGContextSaveGState(ctx);
+    CGContextSetFillColorWithColor(ctx, black.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(16.5, -8.5, 4.6, 5.2));
+    CGContextSetFillColorWithColor(ctx, [UIColor whiteColor].CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(18.4, -7.8, 1.5, 1.5));
+    CGContextSetFillColorWithColor(ctx, black.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(26.2, -4.2, 2.2, 1.6));
+    CGContextSetStrokeColorWithColor(ctx, black.CGColor);
+    CGContextSetLineWidth(ctx, 0.9);
+    CGContextBeginPath(ctx);
+    CGContextAddArc(ctx, 24.5, -1.2, 2.4, 0.15, M_PI * 0.82, NO);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+
+    IPDrawCapsule(ctx, CGPointMake(7, 5), 11, 4.2, M_PI_2 - swing * 0.55, yellow);
+    IPDrawCapsule(ctx, CGPointMake(12, 11), 14, 5.4, M_PI_2 + swing, yellow);
+    IPDrawCapsule(ctx, CGPointMake(-9, 11), 14, 5.4, M_PI_2 - swing, yellow);
+}
+
+#pragma mark - 1 开心猪 / 生肖猪
+
+static void IPDrawPigWithPalette(CGContextRef ctx, BOOL legPhase,
+                                 UIColor *base, UIColor *dark, UIColor *snout, UIColor *ink) {
+    CGFloat swing = legPhase ? 1.5 : -1.5;
+    CGFloat bob = legPhase ? -0.7 : 0.7;
+    CGContextTranslateCTM(ctx, 0, bob);
+
+    IPDrawContactShadow(ctx);
+
+    // 卷尾巴
+    CGContextSaveGState(ctx);
+    CGContextSetStrokeColorWithColor(ctx, dark.CGColor);
+    CGContextSetLineWidth(ctx, 1.5);
+    CGContextBeginPath(ctx);
+    for (int i = 0; i <= 44; i++) {
+        CGFloat t = (CGFloat)i / 44.0;
+        CGFloat angle = t * 6.6;
+        CGFloat r = 1.0 + 4.4 * (1.0 - t);
+        CGFloat x = -13.5 + cos(angle) * r;
+        CGFloat y = -1.5 + sin(angle) * r;
+        if (i == 0) CGContextMoveToPoint(ctx, x, y); else CGContextAddLineToPoint(ctx, x, y);
+    }
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+
+    CGFloat legX[] = {-8.5, -3.5, 6.0, 11.0};
+    for (int i = 0; i < 4; i++) {
+        CGFloat phase = (i == 0 || i == 3) ? swing : -swing;
+        UIBezierPath *leg = [UIBezierPath bezierPathWithRoundedRect:
+            CGRectMake(legX[i] + phase - 1.9, 7.5, 3.8, 9.0) cornerRadius:1.9];
+        [dark setFill];
+        [leg fill];
+    }
+
+    UIBezierPath *body = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(-14.5, -10.0, 27.0, 21.0)];
+    [base setFill];
+    [body fill];
+
+    UIBezierPath *head = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(1.0, -11.5, 19.5, 19.0)];
+    [base setFill];
+    [head fill];
+
+    CGPoint earL[] = { CGPointMake(4.0, -9.0), CGPointMake(6.6, -16.4), CGPointMake(10.4, -9.4) };
+    CGPoint earR[] = { CGPointMake(10.6, -9.6), CGPointMake(14.4, -15.6), CGPointMake(17.0, -8.0) };
+    IPDrawPolygon(ctx, earL, 3, dark, IPColor(0.62, 0.26, 0.38, 0.5));
+    IPDrawPolygon(ctx, earR, 3, dark, IPColor(0.62, 0.26, 0.38, 0.5));
+
+    UIBezierPath *nose = [UIBezierPath bezierPathWithRoundedRect:
+        CGRectMake(15.0, -2.2, 8.0, 6.6) cornerRadius:3.3];
+    [snout setFill];
+    [nose fill];
+    [dark setStroke];
+    nose.lineWidth = 0.7;
+    [nose stroke];
+    CGContextSetFillColorWithColor(ctx, ink.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(16.9, 0.0, 1.7, 2.4));
+    CGContextFillEllipseInRect(ctx, CGRectMake(19.6, 0.0, 1.7, 2.4));
+
+    CGContextSetFillColorWithColor(ctx, ink.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(10.0, -7.0, 2.7, 2.9));
+    CGContextSetFillColorWithColor(ctx, IPColor(1, 1, 1, 0.95).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(10.6, -6.6, 1.0, 1.1));
+
+    CGContextSetFillColorWithColor(ctx, IPColor(1.0, 0.45, 0.55, 0.42).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(6.2, -0.6, 4.0, 2.6));
+    CGContextSetStrokeColorWithColor(ctx, ink.CGColor);
+    CGContextSetLineWidth(ctx, 0.9);
+    CGContextBeginPath(ctx);
+    CGContextAddArc(ctx, 13.4, 2.4, 2.6, 0.18 * M_PI, 0.82 * M_PI, 0);
+    CGContextStrokePath(ctx);
+
+    CGContextSetFillColorWithColor(ctx, IPColor(1, 1, 1, 0.38).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(4.0, -9.4, 6.0, 3.4));
+}
+
+static void IPDrawHappyPig(CGContextRef ctx, BOOL legPhase) {
+    IPDrawPigWithPalette(ctx, legPhase,
+                         IPColor(1.00, 0.63, 0.74, 1.0),
+                         IPColor(0.87, 0.43, 0.57, 1.0),
+                         IPColor(1.00, 0.74, 0.82, 1.0),
+                         IPColor(0.32, 0.10, 0.18, 1.0));
+}
+
+#pragma mark - 3 小恐龙
+
+static void IPDrawDino(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.36, 0.77, 0.45, 1.0);
+    UIColor *light = IPColor(0.64, 0.90, 0.67, 1.0);
+    UIColor *dark = IPColor(0.19, 0.54, 0.30, 1.0);
+    UIColor *ink = IPColor(0.05, 0.19, 0.11, 1.0);
+    UIColor *white = IPColor(1.0, 1.0, 1.0, 1.0);
+    CGFloat swing = legPhase ? 1.4 : -1.4;
+    CGFloat bob = legPhase ? -0.7 : 0.7;
+    CGContextTranslateCTM(ctx, 0, bob);
+
+    IPDrawContactShadow(ctx);
+
+    IPStrokeQuadCurve(ctx, CGPointMake(-11.0, 1.5), CGPointMake(-18.0, 4.0),
+                      CGPointMake(-19.5, -4.0), dark, 4.0);
+
+    CGFloat legX[] = {-7.5, -2.5, 4.0, 9.0};
+    IPDrawLegSet(ctx, dark, swing, legX, 4, 7.0, 9.2, 3.8);
+
+    for (int i = 0; i < 4; i++) {
+        CGFloat x = -9.0 + i * 4.6;
+        CGFloat y = -8.0 + fabs(x) * 0.10;
+        CGPoint tri[3] = {
+            CGPointMake(x - 2.2, y),
+            CGPointMake(x, y - 5.2),
+            CGPointMake(x + 2.2, y)
+        };
+        IPDrawPolygon(ctx, tri, 3, dark, IPColor(0.13, 0.40, 0.22, 1.0));
+    }
+
+    UIBezierPath *body = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(-14.5, -9.5, 26.0, 20.0)];
+    [base setFill];
+    [body fill];
+
+    UIBezierPath *belly = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(-8.5, 0.5, 15.0, 9.0)];
+    [light setFill];
+    [belly fill];
+
+    UIBezierPath *head = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(3.5, -13.5, 17.5, 17.0)];
+    [base setFill];
+    [head fill];
+
+    UIBezierPath *snout = [UIBezierPath bezierPathWithOvalInRect:
+        CGRectMake(12.0, -5.5, 10.5, 8.0)];
+    [base setFill];
+    [snout fill];
+
+    CGContextSetFillColorWithColor(ctx, ink.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(19.0, -3.2, 1.6, 1.4));
+    CGContextSetStrokeColorWithColor(ctx, ink.CGColor);
+    CGContextSetLineWidth(ctx, 0.8);
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, 15.2, 1.4);
+    CGContextAddLineToPoint(ctx, 20.4, 1.4);
+    CGContextStrokePath(ctx);
+
+    CGContextSetFillColorWithColor(ctx, white.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(12.2, -9.4, 5.4, 5.4));
+    CGContextSetFillColorWithColor(ctx, ink.CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(13.7, -8.1, 2.6, 2.6));
+    CGContextSetFillColorWithColor(ctx, IPColor(1, 1, 1, 0.85).CGColor);
+    CGContextFillEllipseInRect(ctx, CGRectMake(14.2, -7.6, 1.0, 1.0));
+
+    IPDrawCapsule(ctx, CGPointMake(0.5, 3.6), 7.0, 3.2, -0.55, dark);
+}
+
+#pragma mark - 十二生肖
+
+// 4 鼠
+static void IPDrawZodiacMouse(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.74, 0.75, 0.79, 1.0);
+    UIColor *light = IPColor(0.92, 0.92, 0.95, 1.0);
+    UIColor *dark = IPColor(0.50, 0.51, 0.57, 1.0);
+    UIColor *pink = IPColor(0.98, 0.70, 0.75, 1.0);
+    UIColor *ink = IPColor(0.12, 0.12, 0.16, 1.0);
+    CGFloat swing = legPhase ? 1.3 : -1.3;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.6 : 0.6);
+
+    IPDrawContactShadow(ctx);
+    // 细长尾巴
+    IPStrokeQuadCurve(ctx, CGPointMake(-12, 4), CGPointMake(-22, 7), CGPointMake(-25, -4),
+                      dark, 1.7);
+    IPDrawFourLegs(ctx, dark, swing);
+
+    IPFillEllipseRect(ctx, CGRectMake(-14, -8, 26, 19), base);
+    IPFillEllipseRect(ctx, CGRectMake(-7, 1, 15, 9), light);
+
+    // 两只大圆耳
+    IPFillEllipseRect(ctx, CGRectMake(0, -17, 11, 11), base);
+    IPStrokeEllipseRect(ctx, CGRectMake(0, -17, 11, 11), dark, 0.6);
+    IPFillEllipseRect(ctx, CGRectMake(2.6, -14.4, 5.8, 5.8), pink);
+    IPFillEllipseRect(ctx, CGRectMake(8, -18, 10, 10), base);
+    IPStrokeEllipseRect(ctx, CGRectMake(8, -18, 10, 10), dark, 0.6);
+    IPFillEllipseRect(ctx, CGRectMake(10.3, -15.7, 5.4, 5.4), pink);
+
+    IPFillEllipseRect(ctx, CGRectMake(3, -11, 17, 15), base);
+    // 尖吻
+    IPDrawTri(ctx, CGPointMake(16, -4.5), CGPointMake(25, -3.0), CGPointMake(16, 1.5), light);
+    IPFillEllipseRect(ctx, CGRectMake(23.0, -3.6, 2.2, 2.0), pink);
+    IPDrawEyeDot(ctx, 12.5, -6.0, 1.7, ink);
+    // 胡须
+    IPStrokeSegment(ctx, CGPointMake(22, -1.4), CGPointMake(28, -3.6), ink, 0.5);
+    IPStrokeSegment(ctx, CGPointMake(22, -0.4), CGPointMake(28.5, 0.2), ink, 0.5);
+    IPStrokeSegment(ctx, CGPointMake(21.5, 0.6), CGPointMake(27, 3.4), ink, 0.5);
+}
+
+// 5 牛
+static void IPDrawZodiacOx(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.62, 0.45, 0.33, 1.0);
+    UIColor *light = IPColor(0.88, 0.76, 0.64, 1.0);
+    UIColor *dark = IPColor(0.40, 0.27, 0.19, 1.0);
+    UIColor *cream = IPColor(0.97, 0.94, 0.86, 1.0);
+    UIColor *ink = IPColor(0.16, 0.10, 0.07, 1.0);
+    CGFloat swing = legPhase ? 1.3 : -1.3;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.6 : 0.6);
+
+    IPDrawContactShadow(ctx);
+    // 细尾 + 尾梢
+    IPStrokeQuadCurve(ctx, CGPointMake(-14, 0), CGPointMake(-22, 4), CGPointMake(-25, -2), dark, 1.9);
+    IPFillEllipseRect(ctx, CGRectMake(-27, -5, 5, 5), dark);
+
+    CGFloat legX[] = { -9.0, -3.5, 4.0, 10.0 };
+    IPDrawLegSet(ctx, dark, swing, legX, 4, 7.0, 9.6, 4.6);
+
+    IPFillEllipseRect(ctx, CGRectMake(-16, -9, 29, 21), base);
+    IPFillEllipseRect(ctx, CGRectMake(-11, 0, 18, 11), light);
+
+    // 牛角
+    IPDrawHorn(ctx, CGPointMake(4, -11), 8.5, 4.2, -0.55, cream);
+    IPDrawHorn(ctx, CGPointMake(13, -12), 9.0, 4.2, -0.30, cream);
+    // 耳朵
+    IPDrawCapsule(ctx, CGPointMake(1.5, -7.5), 6.5, 3.6, 0.15, dark);
+    IPDrawCapsule(ctx, CGPointMake(17.0, -8.0), 6.5, 3.6, 0.35, dark);
+
+    IPFillEllipseRect(ctx, CGRectMake(2, -11, 18, 16), base);
+    // 额头白斑
+    IPFillEllipseRect(ctx, CGRectMake(7.5, -10.5, 5.0, 7.5), cream);
+    // 大口鼻
+    IPFillEllipseRect(ctx, CGRectMake(13, -3, 13, 10), light);
+    IPFillEllipseRect(ctx, CGRectMake(15.6, 0.4, 2.0, 2.6), dark);
+    IPFillEllipseRect(ctx, CGRectMake(19.8, 0.4, 2.0, 2.6), dark);
+    IPDrawEyeDot(ctx, 9.5, -6.2, 1.6, ink);
+    IPStrokeSegment(ctx, CGPointMake(18, 4.6), CGPointMake(23, 4.6), ink, 0.7);
+}
+
+// 6 虎
+static void IPDrawZodiacTiger(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(1.00, 0.66, 0.26, 1.0);
+    UIColor *light = IPColor(1.00, 0.92, 0.74, 1.0);
+    UIColor *dark = IPColor(0.62, 0.34, 0.07, 1.0);
+    UIColor *ink = IPColor(0.10, 0.06, 0.03, 1.0);
+    CGFloat swing = legPhase ? 1.2 : -1.2;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.6 : 0.6);
+
+    IPDrawContactShadow(ctx);
+    // 虎尾
+    IPStrokeQuadCurve(ctx, CGPointMake(-13, 1), CGPointMake(-23, -5), CGPointMake(-26, 3), dark, 3.4);
+    IPStrokeSegment(ctx, CGPointMake(-24.5, 3), CGPointMake(-25.5, -0.5), ink, 2.2);
+    IPDrawFourLegs(ctx, dark, swing);
+
+    IPFillEllipseRect(ctx, CGRectMake(-16, -9, 30, 21), base);
+    IPFillEllipseRect(ctx, CGRectMake(-9, 1, 16, 10), light);
+    // 背上条纹
+    for (int i = 0; i < 4; i++) {
+        CGFloat x = -12.0 + i * 4.6;
+        IPStrokeSegment(ctx, CGPointMake(x, -8.4), CGPointMake(x - 1.2, -3.2), ink, 1.7);
+    }
+
+    // 耳
+    IPDrawTri(ctx, CGPointMake(3.0, -10.0), CGPointMake(6.0, -16.5), CGPointMake(9.2, -10.6), dark);
+    IPDrawTri(ctx, CGPointMake(12.5, -11.0), CGPointMake(15.6, -17.0), CGPointMake(18.0, -9.6), dark);
+    IPFillEllipseRect(ctx, CGRectMake(3, -11, 18, 16), base);
+    IPFillEllipseRect(ctx, CGRectMake(13.5, -2.6, 11.5, 8.6), light);
+
+    // 额头“王”
+    IPStrokeSegment(ctx, CGPointMake(8.5, -9.5), CGPointMake(13.0, -9.5), ink, 1.1);
+    IPStrokeSegment(ctx, CGPointMake(10.8, -10.6), CGPointMake(10.8, -5.6), ink, 1.1);
+    IPStrokeSegment(ctx, CGPointMake(8.6, -7.6), CGPointMake(13.0, -7.6), ink, 1.1);
+    // 脸侧条纹
+    IPStrokeSegment(ctx, CGPointMake(4.6, -6.6), CGPointMake(7.6, -6.0), ink, 1.2);
+    IPDrawEyeDot(ctx, 12.6, -5.8, 1.9, ink);
+    // 鼻子
+    IPDrawTri(ctx, CGPointMake(19.6, -2.2), CGPointMake(23.4, -3.0), CGPointMake(22.6, 0.4), ink);
+    // 胡须
+    IPStrokeSegment(ctx, CGPointMake(22, -0.6), CGPointMake(28.5, -2.2), ink, 0.5);
+    IPStrokeSegment(ctx, CGPointMake(22, 0.6), CGPointMake(28.5, 1.6), ink, 0.5);
+    IPStrokeSegment(ctx, CGPointMake(18, 4.2), CGPointMake(22, 5.2), ink, 0.8);
+}
+
+// 7 兔
+static void IPDrawZodiacRabbit(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.98, 0.97, 0.98, 1.0);
+    UIColor *shade = IPColor(0.87, 0.85, 0.89, 1.0);
+    UIColor *pink = IPColor(1.00, 0.72, 0.80, 1.0);
+    UIColor *ink = IPColor(0.15, 0.12, 0.15, 1.0);
+    CGFloat swing = legPhase ? 1.4 : -1.4;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.7 : 0.7);
+
+    IPDrawContactShadow(ctx);
+    IPFillEllipseRect(ctx, CGRectMake(-19, -2, 8, 8), base);   // 圆球尾
+    {
+        CGFloat xs[4] = { -8.0, -2.5, 4.0, 9.5 };
+        IPDrawLegSet(ctx, shade, swing, xs, 4, 7.0, 9.2, 3.8);
+    }
+
+    IPFillEllipseRect(ctx, CGRectMake(-13, -8, 25, 19), base);
+    IPFillEllipseRect(ctx, CGRectMake(-6, 1, 14, 9), IPColor(1, 1, 1, 0.9));
+
+    // 长耳朵
+    IPDrawCapsule(ctx, CGPointMake(6, -13), 18.0, 5.4, -1.22, base);
+    IPDrawCapsule(ctx, CGPointMake(6, -13), 13.0, 2.4, -1.22, pink);
+    IPDrawCapsule(ctx, CGPointMake(12, -14), 17.0, 4.8, -1.02, base);
+    IPDrawCapsule(ctx, CGPointMake(12, -14), 12.0, 2.0, -1.02, pink);
+
+    IPFillEllipseRect(ctx, CGRectMake(4, -12, 16, 15), base);
+    IPDrawEyeDot(ctx, 13.0, -6.0, 1.7, ink);
+    IPDrawTri(ctx, CGPointMake(18.4, -3.0), CGPointMake(21.6, -3.0), CGPointMake(20.0, -0.8), pink);
+    IPStrokeQuadCurve(ctx, CGPointMake(19.6, -0.4), CGPointMake(17.0, 2.2), CGPointMake(14.6, 0.6), ink, 0.7);
+    IPFillEllipseRect(ctx, CGRectMake(6.5, -0.4, 4.2, 2.4), IPColor(1.0, 0.72, 0.80, 0.5));
+    IPStrokeSegment(ctx, CGPointMake(20, -1.6), CGPointMake(25, -3.4), ink, 0.5);
+    IPStrokeSegment(ctx, CGPointMake(20, -1.2), CGPointMake(25.4, -0.4), ink, 0.5);
+}
+
+// 8 龙
+static void IPDrawZodiacDragon(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.40, 0.72, 0.45, 1.0);
+    UIColor *light = IPColor(0.76, 0.92, 0.76, 1.0);
+    UIColor *dark = IPColor(0.16, 0.42, 0.26, 1.0);
+    UIColor *gold = IPColor(0.95, 0.80, 0.36, 1.0);
+    UIColor *ink = IPColor(0.06, 0.17, 0.10, 1.0);
+    CGFloat swing = legPhase ? 1.3 : -1.3;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.7 : 0.7);
+
+    IPDrawContactShadow(ctx);
+    // 龙尾 + 尾鳍
+    IPStrokeQuadCurve(ctx, CGPointMake(-12, 2), CGPointMake(-22, 5), CGPointMake(-26, -4), dark, 3.4);
+    IPDrawTri(ctx, CGPointMake(-26.5, -6.5), CGPointMake(-31.0, -4.0), CGPointMake(-25.0, -1.0), gold);
+
+    IPDrawFourLegs(ctx, dark, swing);
+
+    // 背刺
+    for (int i = 0; i < 4; i++) {
+        CGFloat x = -11.0 + i * 4.8;
+        IPDrawTri(ctx, CGPointMake(x - 2.0, -8.2), CGPointMake(x, -13.4), CGPointMake(x + 2.0, -8.2), gold);
+    }
+
+    IPFillEllipseRect(ctx, CGRectMake(-15, -9, 28, 21), base);
+    IPFillEllipseRect(ctx, CGRectMake(-8, 1, 15, 9), light);
+
+    // 龙角
+    IPDrawHorn(ctx, CGPointMake(6, -12), 8.0, 3.4, -1.15, gold);
+    IPDrawHorn(ctx, CGPointMake(11.5, -13), 9.0, 3.4, -1.40, gold);
+    IPDrawHorn(ctx, CGPointMake(13.5, -13.5), 4.5, 2.4, -0.55, gold);
+
+    IPFillEllipseRect(ctx, CGRectMake(3.5, -13, 17.5, 16), base);
+    IPFillEllipseRect(ctx, CGRectMake(13.5, -5.5, 11.0, 8.0), light);
+    // 龙须
+    IPStrokeQuadCurve(ctx, CGPointMake(22.5, -3.6), CGPointMake(29, -3.0), CGPointMake(30, 3.5), gold, 1.0);
+    IPStrokeQuadCurve(ctx, CGPointMake(22.0, -1.2), CGPointMake(27, 1.0), CGPointMake(27, 6.0), gold, 1.0);
+    // 眼
+    IPFillEllipseRect(ctx, CGRectMake(11.4, -8.6, 6.0, 5.6), IPColor(1, 1, 1, 0.95));
+    IPFillEllipseRect(ctx, CGRectMake(13.4, -7.6, 2.8, 3.2), ink);
+    IPFillEllipseRect(ctx, CGRectMake(15.0, -7.2, 1.0, 1.0), IPColor(1, 1, 1, 0.9));
+    IPFillEllipseRect(ctx, CGRectMake(20.4, -2.4, 1.6, 1.4), ink);
+    IPStrokeSegment(ctx, CGPointMake(16.5, 1.4), CGPointMake(21.5, 1.4), ink, 0.8);
+    IPDrawCapsule(ctx, CGPointMake(0.5, 3.6), 7.0, 3.2, -0.55, gold);
+}
+
+// 9 蛇
+static void IPDrawZodiacSnake(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.38, 0.72, 0.46, 1.0);
+    UIColor *light = IPColor(0.70, 0.90, 0.70, 1.0);
+    UIColor *dark = IPColor(0.16, 0.44, 0.24, 1.0);
+    UIColor *ink = IPColor(0.05, 0.15, 0.08, 1.0);
+    UIColor *red = IPColor(0.92, 0.22, 0.24, 1.0);
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.5 : 0.5);
+
+    IPDrawContactShadow(ctx);
+    // 身体：S 形盘着，粗描边 + 浅色肚皮线
+    CGContextSaveGState(ctx);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextSetStrokeColorWithColor(ctx, dark.CGColor);
+    CGContextSetLineWidth(ctx, 8.0);
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, -20.0, 7.0);
+    CGContextAddQuadCurveToPoint(ctx, -6.0, 12.0, -1.0, 2.0);
+    CGContextAddQuadCurveToPoint(ctx, 4.0, -7.0, 12.0, -7.5);
+    CGContextStrokePath(ctx);
+
+    CGContextSetStrokeColorWithColor(ctx, base.CGColor);
+    CGContextSetLineWidth(ctx, 5.6);
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, -20.0, 7.0);
+    CGContextAddQuadCurveToPoint(ctx, -6.0, 12.0, -1.0, 2.0);
+    CGContextAddQuadCurveToPoint(ctx, 4.0, -7.0, 12.0, -7.5);
+    CGContextStrokePath(ctx);
+
+    CGContextSetStrokeColorWithColor(ctx, light.CGColor);
+    CGContextSetLineWidth(ctx, 1.4);
+    CGContextBeginPath(ctx);
+    CGContextMoveToPoint(ctx, -19.0, 8.2);
+    CGContextAddQuadCurveToPoint(ctx, -6.0, 13.2, -1.0, 3.0);
+    CGContextAddQuadCurveToPoint(ctx, 4.0, -5.8, 11.0, -6.4);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+
+    // 背上的小斑
+    IPFillEllipseRect(ctx, CGRectMake(-11, 3.0, 3.4, 2.6), dark);
+    IPFillEllipseRect(ctx, CGRectMake(-5, 0.6, 3.0, 2.4), dark);
+    IPFillEllipseRect(ctx, CGRectMake(2.6, -4.2, 3.0, 2.4), dark);
+
+    // 头
+    IPFillEllipseRect(ctx, CGRectMake(9.0, -12.0, 14.0, 11.0), base);
+    IPDrawEyeDot(ctx, 16.6, -8.4, 1.7, ink);
+    IPFillEllipseRect(ctx, CGRectMake(21.4, -6.6, 1.6, 1.4), ink);
+    // 分叉信子
+    IPStrokeSegment(ctx, CGPointMake(22.6, -5.8), CGPointMake(27.0, -6.6), red, 0.9);
+    IPStrokeSegment(ctx, CGPointMake(22.6, -5.8), CGPointMake(26.8, -4.2), red, 0.9);
+}
+
+// 10 马
+static void IPDrawZodiacHorse(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.68, 0.46, 0.29, 1.0);
+    UIColor *light = IPColor(0.91, 0.78, 0.62, 1.0);
+    UIColor *dark = IPColor(0.40, 0.25, 0.14, 1.0);
+    UIColor *mane = IPColor(0.26, 0.17, 0.10, 1.0);
+    UIColor *ink = IPColor(0.11, 0.07, 0.04, 1.0);
+    CGFloat swing = legPhase ? 1.5 : -1.5;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.7 : 0.7);
+
+    IPDrawContactShadow(ctx);
+    // 尾
+    IPStrokeQuadCurve(ctx, CGPointMake(-14, -1), CGPointMake(-22, 2), CGPointMake(-26, 8), mane, 3.2);
+    IPStrokeQuadCurve(ctx, CGPointMake(-14, -1), CGPointMake(-21, -2), CGPointMake(-25, 3), mane, 2.0);
+
+    CGFloat legX[] = { -10.0, -4.0, 4.5, 10.5 };
+    IPDrawLegSet(ctx, base, swing, legX, 4, 6.0, 10.0, 4.0);
+    // 蹄
+    for (int i = 0; i < 4; i++) {
+        CGFloat phase = (i == 0 || i == 3) ? swing : -swing;
+        IPFillRoundRect(ctx, CGRectMake(legX[i] + phase - 2.2, 13.6, 4.4, 3.4), 1.4, dark);
+    }
+
+    IPFillEllipseRect(ctx, CGRectMake(-16, -8, 29, 19), base);
+    // 脖子
+    IPDrawCapsule(ctx, CGPointMake(4, -6), 16.0, 9.0, -1.02, base);
+    // 鬃毛
+    IPDrawCapsule(ctx, CGPointMake(1, -7.5), 12.0, 5.0, -1.02, mane);
+    IPDrawCapsule(ctx, CGPointMake(6.5, -10.5), 9.0, 3.6, -1.02, mane);
+
+    // 头 + 长脸
+    IPFillEllipseRect(ctx, CGRectMake(8, -15.5, 12.5, 11.5), base);
+    IPDrawCapsule(ctx, CGPointMake(17.5, -9.0), 11.0, 6.6, 0.22, light);
+    IPFillEllipseRect(ctx, CGRectMake(20.0, -10.0, 5.0, 4.6), light);
+    // 耳
+    IPDrawTri(ctx, CGPointMake(9.4, -15.0), CGPointMake(10.6, -19.4), CGPointMake(13.2, -15.6), base);
+    IPDrawEyeDot(ctx, 13.6, -11.4, 1.6, ink);
+    IPFillEllipseRect(ctx, CGRectMake(23.2, -8.2, 1.8, 1.6), ink);
+    IPStrokeSegment(ctx, CGPointMake(20.5, -5.0), CGPointMake(24.5, -5.4), ink, 0.7);
+}
+
+// 11 羊
+static void IPDrawZodiacSheep(CGContextRef ctx, BOOL legPhase) {
+    UIColor *wool = IPColor(0.98, 0.97, 0.95, 1.0);
+    UIColor *woolShade = IPColor(0.88, 0.87, 0.89, 1.0);
+    UIColor *face = IPColor(0.93, 0.86, 0.83, 1.0);
+    UIColor *horn = IPColor(0.74, 0.66, 0.58, 1.0);
+    UIColor *ink = IPColor(0.16, 0.13, 0.12, 1.0);
+    CGFloat swing = legPhase ? 1.4 : -1.4;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.6 : 0.6);
+
+    IPDrawContactShadow(ctx);
+    CGFloat xs[4] = { -8.0, -2.5, 4.0, 9.5 };
+    IPDrawLegSet(ctx, woolShade, swing, xs, 4, 7.0, 9.0, 3.4);
+    // 小尾巴
+    IPFillEllipseRect(ctx, CGRectMake(-19, -1, 8, 8), wool);
+
+    // 羊毛：一小团一小团
+    IPFillEllipseRect(ctx, CGRectMake(-15, -8, 20, 18), wool);
+    IPFillEllipseRect(ctx, CGRectMake(-9, -12, 20, 18), wool);
+    IPFillEllipseRect(ctx, CGRectMake(-3, -7, 18, 16), wool);
+    IPFillEllipseRect(ctx, CGRectMake(-11, 1, 18, 12), wool);
+    // 毛的暗面
+    IPStrokeEllipseRect(ctx, CGRectMake(-11, 1, 18, 12), woolShade, 0.8);
+
+    // 角：两段弧卷
+    CGContextSaveGState(ctx);
+    CGContextSetStrokeColorWithColor(ctx, horn.CGColor);
+    CGContextSetLineWidth(ctx, 2.6);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextBeginPath(ctx);
+    CGContextAddArc(ctx, 7.0, -9.5, 5.2, M_PI * 0.85, M_PI * 1.95, 0);
+    CGContextStrokePath(ctx);
+    CGContextBeginPath(ctx);
+    CGContextAddArc(ctx, 13.0, -10.2, 4.6, M_PI * 0.75, M_PI * 1.85, 0);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+
+    // 脸
+    IPFillEllipseRect(ctx, CGRectMake(7, -12, 14, 15), face);
+    // 耳朵
+    IPDrawCapsule(ctx, CGPointMake(6.5, -6.0), 6.0, 3.4, 0.30, face);
+    IPDrawCapsule(ctx, CGPointMake(17.5, -6.6), 6.0, 3.4, 0.10, face);
+    // 额头一小撮毛
+    IPFillEllipseRect(ctx, CGRectMake(8.0, -13.5, 7.0, 5.0), wool);
+    IPDrawEyeDot(ctx, 13.6, -7.4, 1.5, ink);
+    IPFillEllipseRect(ctx, CGRectMake(17.4, -4.4, 3.4, 2.6), ink);
+    IPStrokeSegment(ctx, CGPointMake(15.5, -1.2), CGPointMake(19.0, -1.2), ink, 0.7);
+}
+
+// 12 猴
+static void IPDrawZodiacMonkey(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.64, 0.47, 0.33, 1.0);
+    UIColor *light = IPColor(0.96, 0.86, 0.73, 1.0);
+    UIColor *dark = IPColor(0.44, 0.30, 0.20, 1.0);
+    UIColor *ink = IPColor(0.14, 0.09, 0.06, 1.0);
+    CGFloat swing = legPhase ? 1.5 : -1.5;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.7 : 0.7);
+
+    IPDrawContactShadow(ctx);
+    // 长尾巴带卷
+    IPStrokeQuadCurve(ctx, CGPointMake(-13, 2), CGPointMake(-22, -3), CGPointMake(-21, -10), dark, 2.4);
+    CGContextSaveGState(ctx);
+    CGContextSetStrokeColorWithColor(ctx, dark.CGColor);
+    CGContextSetLineWidth(ctx, 2.2);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextBeginPath(ctx);
+    CGContextAddArc(ctx, -18.6, -12.4, 3.2, -M_PI * 0.2, M_PI * 1.3, 0);
+    CGContextStrokePath(ctx);
+    CGContextRestoreGState(ctx);
+
+    IPDrawFourLegs(ctx, dark, swing);
+
+    IPFillEllipseRect(ctx, CGRectMake(-14, -8, 26, 19), base);
+    IPFillEllipseRect(ctx, CGRectMake(-7, 1, 15, 9), light);
+
+    // 耳朵（两侧圆）
+    IPFillEllipseRect(ctx, CGRectMake(0.5, -9.5, 6.4, 6.4), base);
+    IPFillEllipseRect(ctx, CGRectMake(2.0, -8.2, 3.4, 3.4), light);
+    IPFillEllipseRect(ctx, CGRectMake(15.0, -10.0, 6.4, 6.4), base);
+    IPFillEllipseRect(ctx, CGRectMake(16.4, -8.6, 3.4, 3.4), light);
+
+    // 头 + 浅色脸盘
+    IPFillEllipseRect(ctx, CGRectMake(3, -12.5, 17, 16), base);
+    IPFillEllipseRect(ctx, CGRectMake(6.5, -10.0, 14.0, 13.0), light);
+    // 头顶一撮
+    IPDrawCapsule(ctx, CGPointMake(10.5, -13.6), 5.0, 3.0, -0.3, dark);
+
+    IPDrawEyeDot(ctx, 10.6, -6.6, 1.5, ink);
+    IPDrawEyeDot(ctx, 16.4, -6.6, 1.5, ink);
+    IPFillEllipseRect(ctx, CGRectMake(12.6, -2.6, 1.6, 1.4), ink);
+    IPFillEllipseRect(ctx, CGRectMake(15.6, -2.6, 1.6, 1.4), ink);
+    IPStrokeQuadCurve(ctx, CGPointMake(12.4, 1.0), CGPointMake(14.8, 3.0), CGPointMake(17.2, 0.9), ink, 0.8);
+    // 长手臂
+    IPDrawCapsule(ctx, CGPointMake(6, 4), 12.0, 3.6, 0.45, base);
+    IPDrawCapsule(ctx, CGPointMake(-6, 4), 11.0, 3.4, -0.55, base);
+}
+
+// 13 鸡
+static void IPDrawZodiacRooster(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(1.00, 0.74, 0.28, 1.0);
+    UIColor *light = IPColor(1.00, 0.91, 0.62, 1.0);
+    UIColor *dark = IPColor(0.85, 0.52, 0.10, 1.0);
+    UIColor *red = IPColor(0.90, 0.16, 0.14, 1.0);
+    UIColor *beak = IPColor(1.00, 0.72, 0.12, 1.0);
+    UIColor *teal = IPColor(0.20, 0.58, 0.62, 1.0);
+    UIColor *ink = IPColor(0.14, 0.08, 0.04, 1.0);
+    CGFloat swing = legPhase ? 1.6 : -1.6;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.7 : 0.7);
+
+    IPDrawContactShadow(ctx);
+    // 尾羽
+    IPDrawCapsule(ctx, CGPointMake(-17, -6), 18.0, 4.4, -0.85, red);
+    IPDrawCapsule(ctx, CGPointMake(-18, -3), 20.0, 4.0, -0.35, teal);
+    IPDrawCapsule(ctx, CGPointMake(-17, 0.5), 16.0, 3.4, 0.15, dark);
+
+    // 细腿
+    IPStrokeSegment(ctx, CGPointMake(2, 8), CGPointMake(2 + swing, 16.5), dark, 1.8);
+    IPStrokeSegment(ctx, CGPointMake(8, 8), CGPointMake(8 - swing, 16.5), dark, 1.8);
+    IPStrokeSegment(ctx, CGPointMake(2 + swing, 16.5), CGPointMake(5 + swing, 16.5), dark, 1.6);
+    IPStrokeSegment(ctx, CGPointMake(8 - swing, 16.5), CGPointMake(11 - swing, 16.5), dark, 1.6);
+
+    IPFillEllipseRect(ctx, CGRectMake(-14, -8, 27, 19), base);
+    IPFillEllipseRect(ctx, CGRectMake(-9, -3, 14, 10), light);   // 翅膀
+
+    // 头 + 冠
+    IPFillEllipseRect(ctx, CGRectMake(6, -15, 14, 13), base);
+    IPFillEllipseRect(ctx, CGRectMake(7.4, -19.6, 4.4, 4.6), red);
+    IPFillEllipseRect(ctx, CGRectMake(11.2, -19.0, 4.4, 4.4), red);
+    IPFillEllipseRect(ctx, CGRectMake(14.6, -17.4, 3.6, 3.6), red);
+    // 喙
+    IPDrawTri(ctx, CGPointMake(18.6, -9.6), CGPointMake(24.6, -7.6), CGPointMake(18.6, -6.0), beak);
+    // 肉髯
+    IPFillEllipseRect(ctx, CGRectMake(18.0, -5.4, 3.4, 4.4), red);
+    IPDrawEyeDot(ctx, 15.4, -10.4, 1.4, ink);
+}
+
+// 14 狗
+static void IPDrawZodiacDog(CGContextRef ctx, BOOL legPhase) {
+    UIColor *base = IPColor(0.84, 0.66, 0.44, 1.0);
+    UIColor *light = IPColor(0.97, 0.90, 0.78, 1.0);
+    UIColor *dark = IPColor(0.56, 0.39, 0.22, 1.0);
+    UIColor *collar = IPColor(0.30, 0.55, 0.88, 1.0);
+    UIColor *ink = IPColor(0.12, 0.08, 0.05, 1.0);
+    UIColor *pink = IPColor(1.00, 0.58, 0.62, 1.0);
+    CGFloat swing = legPhase ? 1.6 : -1.6;
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.7 : 0.7);
+
+    IPDrawContactShadow(ctx);
+    // 翘尾巴
+    IPStrokeQuadCurve(ctx, CGPointMake(-13, -2), CGPointMake(-22, -9), CGPointMake(-25, -1), dark, 3.6);
+
+    IPDrawFourLegs(ctx, dark, swing);
+    IPFillEllipseRect(ctx, CGRectMake(-14, -8, 26, 19), base);
+    IPFillEllipseRect(ctx, CGRectMake(-7, 1, 15, 9), light);
+
+    // 项圈
+    IPDrawCapsule(ctx, CGPointMake(4.5, 0.6), 12.0, 3.2, 1.32, collar);
+
+    // 头
+    IPFillEllipseRect(ctx, CGRectMake(2, -12, 18, 16), base);
+    // 垂下的大耳朵
+    IPDrawCapsule(ctx, CGPointMake(6.5, -7.0), 12.5, 5.4, 1.15, dark);
+    // 白吻
+    IPFillEllipseRect(ctx, CGRectMake(13, -5, 12, 9.5), light);
+    IPFillRoundRect(ctx, CGRectMake(20.6, -3.4, 5.0, 4.0), 2.0, ink);   // 黑鼻子
+    IPStrokeSegment(ctx, CGPointMake(21, 1.4), CGPointMake(25, 1.4), ink, 0.8);
+    // 吐舌头
+    IPFillRoundRect(ctx, CGRectMake(22.0, 2.6, 4.0, 5.0), 2.0, pink);
+
+    IPDrawEyeDot(ctx, 11.0, -6.4, 1.7, ink);
+}
+
+// 15 生肖猪（奶油色，和开心猪区分）
+static void IPDrawZodiacPig(CGContextRef ctx, BOOL legPhase) {
+    IPDrawPigWithPalette(ctx, legPhase,
+                         IPColor(1.00, 0.90, 0.86, 1.0),
+                         IPColor(0.86, 0.66, 0.62, 1.0),
+                         IPColor(1.00, 0.80, 0.78, 1.0),
+                         IPColor(0.32, 0.16, 0.14, 1.0));
+}
+
+#pragma mark - 2 自定义图片占位
+
+static void IPDrawPhotoPlaceholder(CGContextRef ctx) {
+    UIColor *frame = IPColor(0.86, 0.87, 0.90, 1.0);
+    UIColor *sky = IPColor(0.72, 0.84, 0.94, 1.0);
+    IPFillRoundRect(ctx, CGRectMake(-14, -11, 28, 23), 4.0, frame);
+    IPFillRoundRect(ctx, CGRectMake(-11, -8, 22, 17), 3.0, sky);
+    IPFillEllipseRect(ctx, CGRectMake(-6.5, -5.5, 5.0, 5.0), IPColor(1.0, 0.90, 0.42, 1.0));
+    IPDrawTri(ctx, CGPointMake(-10, 8), CGPointMake(-1.5, -1.5), CGPointMake(6.0, 8),
+              IPColor(0.36, 0.66, 0.44, 1.0));
+    IPDrawTri(ctx, CGPointMake(2.0, 8), CGPointMake(8.0, 2.0), CGPointMake(11, 8),
+              IPColor(0.28, 0.55, 0.36, 1.0));
+}
+
+#pragma mark - 对外接口
+
+void IPPetArtDraw(CGContextRef ctx, NSInteger style, BOOL legPhase) {
+    if (!ctx) return;
+    CGContextSaveGState(ctx);
+    CGContextSetLineCap(ctx, kCGLineCapRound);
+    CGContextSetLineJoin(ctx, kCGLineJoinRound);
+
+    switch (style) {
+        case IPPetStylePikachu: IPDrawPikachu(ctx, legPhase); break;
+        case IPPetStylePig: IPDrawHappyPig(ctx, legPhase); break;
+        case IPPetStyleCustom: IPDrawPhotoPlaceholder(ctx); break;
+        case IPPetStyleDino: IPDrawDino(ctx, legPhase); break;
+        default:
+            switch (style - IPPetStyleZodiacBase) {
+                case 0: IPDrawZodiacMouse(ctx, legPhase); break;
+                case 1: IPDrawZodiacOx(ctx, legPhase); break;
+                case 2: IPDrawZodiacTiger(ctx, legPhase); break;
+                case 3: IPDrawZodiacRabbit(ctx, legPhase); break;
+                case 4: IPDrawZodiacDragon(ctx, legPhase); break;
+                case 5: IPDrawZodiacSnake(ctx, legPhase); break;
+                case 6: IPDrawZodiacHorse(ctx, legPhase); break;
+                case 7: IPDrawZodiacSheep(ctx, legPhase); break;
+                case 8: IPDrawZodiacMonkey(ctx, legPhase); break;
+                case 9: IPDrawZodiacRooster(ctx, legPhase); break;
+                case 10: IPDrawZodiacDog(ctx, legPhase); break;
+                case 11: IPDrawZodiacPig(ctx, legPhase); break;
+                default: IPDrawPikachu(ctx, legPhase); break;
+            }
+            break;
+    }
+    CGContextRestoreGState(ctx);
+}
+
+UIImage *IPPetArtPreview(NSInteger style, CGFloat side) {
+    if (side < 8.0) side = 44.0;
+    UIGraphicsBeginImageContextWithOptions(CGSizeMake(side, side), NO, 0.0);
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    if (ctx) {
+        CGContextTranslateCTM(ctx, side * 0.5, side * 0.55);
+        CGFloat scale = side / 52.0;
+        CGContextScaleCTM(ctx, scale, scale);
+        IPPetArtDraw(ctx, style, NO);
+    }
+    UIImage *image = UIGraphicsGetImageFromCurrentImageContext();
+    UIGraphicsEndImageContext();
+    return image;
+}

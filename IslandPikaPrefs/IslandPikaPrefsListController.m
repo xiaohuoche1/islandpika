@@ -1,4 +1,6 @@
 #import "IslandPikaPrefsListController.h"
+#import "IPPetGridCell.h"
+#import "IPPetArt.h"
 #import "Preferences/PSSpecifier.h"
 #import <UIKit/UIKit.h>
 #import <notify.h>
@@ -7,7 +9,7 @@
 
 static NSString * const kIPDomain = @"com.jiboteng.islandpika";
 static NSString * const kIPNotification = @"com.jiboteng.islandpika/preferences.changed";
-static NSString * const kIPVersion = @"1.6.1";
+static NSString * const kIPVersion = @"1.7.0";
 static NSString * const kIPSeenVersionKey = @"seenVersion";
 static NSString * const kIPRepoURLString = @"https://xiaohuoche1.github.io/jibo-repo/";
 
@@ -19,9 +21,18 @@ static NSString * const kIPCustomImageDirectories[] = {
 };
 static const int kIPCustomImageDirectoryCount = 2;
 
+@interface PSListController (IPTableOverrides)
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath;
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath;
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell
+forRowAtIndexPath:(NSIndexPath *)indexPath;
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath;
+@end
+
 @interface IslandPikaPrefsListController () <UIImagePickerControllerDelegate,
                                              UINavigationControllerDelegate,
                                              PHPickerViewControllerDelegate>
+@property (nonatomic, strong) NSMutableDictionary *ipPreviewCache;
 @end
 
 @implementation IslandPikaPrefsListController
@@ -49,6 +60,12 @@ static const int kIPCustomImageDirectoryCount = 2;
 }
 
 - (NSArray<NSString *> *)changelogForVersion:(NSString *)version {
+    if ([version isEqualToString:@"1.7.0"]) {
+        return @[ @"新增十二生肖宠物：鼠牛虎兔龙蛇马羊猴鸡狗猪，全部纯代码绘制，各自独立开关",
+                  @"宠物和生肖都改成三列卡片，每张前面带一张预览图，点卡片也能开关",
+                  @"四个老宠物（皮卡丘、开心猪、小恐龙、自定义图片）也搬进同一套卡片里",
+                  @"十几只全开时按黄金比例错开跑道，不会叠在一起" ];
+    }
     if ([version isEqualToString:@"1.6.1"]) {
         return @[ @"锁屏充电宠物只在锁屏出现，解锁后立刻游走，不再赖在桌面上",
                   @"通知叼信整体上移 35pt，落在通知横幅下方更居中",
@@ -138,6 +155,201 @@ static const int kIPCustomImageDirectoryCount = 2;
                                               style:UIAlertActionStyleDefault
                                             handler:nil]];
     [self presentViewController:alert animated:YES completion:nil];
+}
+
+
+#pragma mark - 一排三格的宠物卡
+
+- (NSString *)ipGridIDForIndexPath:(NSIndexPath *)indexPath {
+    PSSpecifier *specifier = nil;
+    @try {
+        specifier = [self specifierAtIndexPath:indexPath];
+    } @catch (__unused NSException *exception) {
+        specifier = nil;
+    }
+    id grid = [specifier propertyForKey:@"ipGrid"];
+    return [grid isKindOfClass:[NSString class]] ? (NSString *)grid : nil;
+}
+
+- (NSInteger)ipGridStartForIndexPath:(NSIndexPath *)indexPath {
+    PSSpecifier *specifier = nil;
+    @try {
+        specifier = [self specifierAtIndexPath:indexPath];
+    } @catch (__unused NSException *exception) {
+        specifier = nil;
+    }
+    id start = [specifier propertyForKey:@"ipGridStart"];
+    return [start isKindOfClass:[NSNumber class]] ? [start integerValue] : 0;
+}
+
+- (BOOL)ipPrefBoolForKey:(NSString *)key fallback:(BOOL)fallback {
+    BOOL result = fallback;
+    CFPropertyListRef value = CFPreferencesCopyAppValue((__bridge CFStringRef)key,
+                                                        (__bridge CFStringRef)kIPDomain);
+    if (value) {
+        id object = (__bridge_transfer id)value;
+        if ([object isKindOfClass:[NSNumber class]]) {
+            result = [(NSNumber *)object boolValue];
+        }
+    }
+    return result;
+}
+
+// 自定义图片的缩略图：走 ImageIO 限尺寸解码，别把整张图读进设置进程
+- (UIImage *)ipCustomThumbnail {
+    for (int i = 0; i < kIPCustomImageDirectoryCount; i++) {
+        NSString *path = [kIPCustomImageDirectories[i] stringByAppendingPathComponent:@"custom.png"];
+        if (![[NSFileManager defaultManager] fileExistsAtPath:path]) continue;
+
+        CGImageSourceRef source = CGImageSourceCreateWithURL(
+            (__bridge CFURLRef)[NSURL fileURLWithPath:path], NULL);
+        if (!source) continue;
+        NSDictionary *options = @{
+            (id)kCGImageSourceCreateThumbnailFromImageAlways: @YES,
+            (id)kCGImageSourceThumbnailMaxPixelSize: @128,
+            (id)kCGImageSourceCreateThumbnailWithTransform: @YES,
+        };
+        CGImageRef thumb = CGImageSourceCreateThumbnailAtIndex(
+            source, 0, (__bridge CFDictionaryRef)options);
+        CFRelease(source);
+        if (!thumb) continue;
+        UIImage *image = [UIImage imageWithCGImage:thumb];
+        CGImageRelease(thumb);
+        if (image) return image;
+    }
+    return nil;
+}
+
+- (UIImage *)ipPreviewForStyle:(NSInteger)style {
+    if (style == IPPetStyleCustom) {
+        UIImage *custom = [self ipCustomThumbnail];
+        if (custom) return custom;
+    }
+    if (!self.ipPreviewCache) self.ipPreviewCache = [NSMutableDictionary dictionary];
+    NSString *cacheKey = [NSString stringWithFormat:@"style%ld", (long)style];
+    UIImage *cached = self.ipPreviewCache[cacheKey];
+    if (cached) return cached;
+
+    UIImage *image = IPPetArtPreview(style, 42.0);
+    if (image) self.ipPreviewCache[cacheKey] = image;
+    return image;
+}
+
+- (NSArray<NSDictionary *> *)ipItemsForGrid:(NSString *)gridID {
+    NSMutableArray<NSDictionary *> *items = [NSMutableArray array];
+
+    if ([gridID isEqualToString:@"pets"]) {
+        NSArray<NSString *> *titles = @[ @"皮卡丘", @"开心猪", @"小恐龙", @"自定义图片" ];
+        NSArray<NSString *> *keys = @[ @"pikachuEnabled", @"pigEnabled",
+                                       @"dinoEnabled", @"useCustomImage" ];
+        NSArray<NSNumber *> *styles = @[ @(IPPetStylePikachu), @(IPPetStylePig),
+                                         @(IPPetStyleDino), @(IPPetStyleCustom) ];
+        NSArray<NSNumber *> *defaults = @[ @YES, @NO, @NO, @NO ];
+        for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
+            BOOL on = [self ipPrefBoolForKey:keys[(NSUInteger)i]
+                                    fallback:defaults[(NSUInteger)i].boolValue];
+            [items addObject:@{
+                @"style": styles[(NSUInteger)i],
+                @"key": keys[(NSUInteger)i],
+                @"title": titles[(NSUInteger)i],
+                @"image": [self ipPreviewForStyle:styles[(NSUInteger)i].integerValue] ?: [UIImage new],
+                @"on": @(on),
+            }];
+        }
+        return items;
+    }
+
+    if ([gridID isEqualToString:@"zodiac"]) {
+        NSArray<NSString *> *titles = @[ @"鼠", @"牛", @"虎", @"兔", @"龙", @"蛇",
+                                         @"马", @"羊", @"猴", @"鸡", @"狗", @"猪" ];
+        for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
+            NSString *key = [NSString stringWithFormat:@"zodiac%ldEnabled", (long)i];
+            NSInteger style = IPPetStyleForZodiac(i);
+            [items addObject:@{
+                @"style": @(style),
+                @"key": key,
+                @"title": titles[(NSUInteger)i],
+                @"image": [self ipPreviewForStyle:style] ?: [UIImage new],
+                @"on": @([self ipPrefBoolForKey:key fallback:NO]),
+            }];
+        }
+        return items;
+    }
+
+    return items;
+}
+
+- (NSArray<NSDictionary *> *)ipSliceItems:(NSArray<NSDictionary *> *)items
+                                   start:(NSInteger)start {
+    NSInteger count = (NSInteger)items.count;
+    NSInteger begin = MAX(0, MIN(start, count));
+    NSInteger end = MIN(begin + 3, count);
+    if (end <= begin) return @[];
+    return [items subarrayWithRange:NSMakeRange((NSUInteger)begin, (NSUInteger)(end - begin))];
+}
+
+- (void)ipSetGridKey:(NSString *)key on:(BOOL)on {
+    if (key.length == 0) return;
+    // 直接写到插件自己的偏好域，再通知 SpringBoard 重读；不 reloadSpecifiers，
+    // 免得开关动画被打断。
+    CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                             (__bridge CFPropertyListRef)(on ? @YES : @NO),
+                             (__bridge CFStringRef)kIPDomain);
+    CFPreferencesAppSynchronize((__bridge CFStringRef)kIPDomain);
+    [self postPreferencesChanged];
+}
+
+- (CGFloat)ipt_gridRowHeight {
+    return 104.0;
+}
+
+- (UITableViewCell *)tableView:(UITableView *)tableView cellForRowAtIndexPath:(NSIndexPath *)indexPath {
+    NSString *gridID = [self ipGridIDForIndexPath:indexPath];
+    if (gridID) {
+        @try {
+            NSInteger start = [self ipGridStartForIndexPath:indexPath];
+            NSArray *items = [self ipSliceItems:[self ipItemsForGrid:gridID] start:start];
+            IPPetGridCell *cell = [[IPPetGridCell alloc] initWithStyle:UITableViewCellStyleDefault
+                                                      reuseIdentifier:nil];
+            __weak typeof(self) weakSelf = self;
+            cell.onToggle = ^(NSString *key, BOOL on) {
+                [weakSelf ipSetGridKey:key on:on];
+            };
+            [cell configureWithItems:items];
+            return cell;
+        } @catch (__unused NSException *exception) {
+            // 卡片建不出来就退化成空行，不能让设置页崩
+        }
+    }
+    return [super tableView:tableView cellForRowAtIndexPath:indexPath];
+}
+
+- (CGFloat)tableView:(UITableView *)tableView heightForRowAtIndexPath:(NSIndexPath *)indexPath {
+    if ([self ipGridIDForIndexPath:indexPath]) {
+        return [self ipt_gridRowHeight];
+    }
+    Class superClass = [PSListController class];
+    if ([superClass instancesRespondToSelector:_cmd]) {
+        return [super tableView:tableView heightForRowAtIndexPath:indexPath];
+    }
+    return 44.0;
+}
+
+- (void)tableView:(UITableView *)tableView willDisplayCell:(UITableViewCell *)cell
+forRowAtIndexPath:(NSIndexPath *)indexPath {
+    if ([cell isKindOfClass:[IPPetGridCell class]]) return;
+    Class superClass = [PSListController class];
+    if ([superClass instancesRespondToSelector:_cmd]) {
+        [super tableView:tableView willDisplayCell:cell forRowAtIndexPath:indexPath];
+    }
+}
+
+- (void)tableView:(UITableView *)tableView didSelectRowAtIndexPath:(NSIndexPath *)indexPath {
+    if ([self ipGridIDForIndexPath:indexPath]) {
+        [tableView deselectRowAtIndexPath:indexPath animated:NO];
+        return;
+    }
+    [super tableView:tableView didSelectRowAtIndexPath:indexPath];
 }
 
 #pragma mark - 自定义图片
@@ -350,10 +562,17 @@ didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> 
                                  (__bridge CFPropertyListRef)defaults[key],
                                  (__bridge CFStringRef)kIPDomain);
     }
+    // 十二生肖默认全关
+    for (NSInteger i = 0; i < 12; i++) {
+        NSString *key = [NSString stringWithFormat:@"zodiac%ldEnabled", (long)i];
+        CFPreferencesSetAppValue((__bridge CFStringRef)key,
+                                 (__bridge CFPropertyListRef)@NO,
+                                 (__bridge CFStringRef)kIPDomain);
+    }
     CFPreferencesAppSynchronize((__bridge CFStringRef)kIPDomain);
     [self postPreferencesChanged];
     [self reloadSpecifiers];
-    [self showMessage:@"开关和数值都回到默认了，自定义图片还留着（想清掉用上面的「清除自定义图片」）。"
+    [self showMessage:@"开关和数值都回到默认了，生肖全部关闭，自定义图片还留着（想清掉用上面的「清除自定义图片」）。"
                  title:@"已恢复默认设置"];
 }
 

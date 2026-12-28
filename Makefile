@@ -7,15 +7,15 @@ TARGET = iphone:clang:16.0:15.0
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME = IslandPika
-IslandPika_FILES = Tweak.xm
+IslandPika_FILES = Tweak.xm IPPetArt.m
 IslandPika_FRAMEWORKS = UIKit Foundation CoreGraphics QuartzCore ImageIO AVFoundation
-IslandPika_CFLAGS = -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable
+IslandPika_CFLAGS = -I. -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable
 
 BUNDLE_NAME = IslandPikaPrefs
-IslandPikaPrefs_FILES = IslandPikaPrefs/IslandPikaPrefsListController.m
+IslandPikaPrefs_FILES = IslandPikaPrefs/IslandPikaPrefsListController.m IslandPikaPrefs/IPPetGridCell.m IPPetArt.m
 IslandPikaPrefs_INSTALL_PATH = /Library/PreferenceBundles
 IslandPikaPrefs_FRAMEWORKS = UIKit PhotosUI ImageIO
-IslandPikaPrefs_CFLAGS = -IHeaders -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable
+IslandPikaPrefs_CFLAGS = -I. -IHeaders -fobjc-arc -Wno-deprecated-declarations -Wno-unused-variable
 IslandPikaPrefs_LDFLAGS = -undefined dynamic_lookup
 IslandPikaPrefs_RESOURCE_DIRS = Resources
 IslandPikaPrefs_CODESIGN_FLAGS = -Sentitlements/IslandPikaPrefs.entitlements
