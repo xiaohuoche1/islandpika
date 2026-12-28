@@ -1,6 +1,6 @@
 Package: com.jiboteng.islandpika
 Name: 灵动岛宠物
-Version: 1.7.0
+Version: 1.7.1
 Architecture: iphoneos-arm64
 Description: 宠物贴着灵动岛边框绕圈跑，外加锁屏充电、音乐律动、桌面乱跑、通知叼信，全在一个插件里。
  岛边框跑宠物：贴着灵动岛的真实边框绕圈，岛被音乐、录屏、来电撑大时跑道跟着变，近大远小，带渐变光影。无灵动岛的机型会显示一条模拟灵动岛（真胶囊圆角）当跑道。

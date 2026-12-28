@@ -9,7 +9,7 @@
 
 static NSString * const kIPDomain = @"com.jiboteng.islandpika";
 static NSString * const kIPNotification = @"com.jiboteng.islandpika/preferences.changed";
-static NSString * const kIPVersion = @"1.7.0";
+static NSString * const kIPVersion = @"1.7.1";
 static NSString * const kIPSeenVersionKey = @"seenVersion";
 static NSString * const kIPRepoURLString = @"https://xiaohuoche1.github.io/jibo-repo/";
 
@@ -60,6 +60,11 @@ forRowAtIndexPath:(NSIndexPath *)indexPath;
 }
 
 - (NSArray<NSString *> *)changelogForVersion:(NSString *)version {
+    if ([version isEqualToString:@"1.7.1"]) {
+        return @[ @"重画虎：琥珀色眼睛、白吻部、前额「王」字上移，身上虎纹加深，不再像花猫",
+                  @"重画龙：身体改成蛇形长身 + 鹿角分叉 + 龙须飘到身后 + 金色背鳍与腹甲 + 红鬃，和小恐龙彻底分开",
+                  @"重画狗：加了大垂耳、白吻部、蓝项圈带铃铛牌，还吐着小舌头" ];
+    }
     if ([version isEqualToString:@"1.7.0"]) {
         return @[ @"新增十二生肖宠物：鼠牛虎兔龙蛇马羊猴鸡狗猪，全部纯代码绘制，各自独立开关",
                   @"宠物和生肖都改成三列卡片，每张前面带一张预览图，点卡片也能开关",
