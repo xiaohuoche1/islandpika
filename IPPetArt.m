@@ -1328,50 +1328,60 @@ static void IPDrawPhotoPlaceholder(CGContextRef ctx) {
 }
 
 
-// 乌萨奇：黄色兔子，长竖耳 + 大黑圆眼 + 张嘴大叫
+// 乌萨奇（吉伊卡哇里的兔子）：米白身子 + 一圈粗描边、长耳朵、小豆眼、腮红、ω 嘴
 static void IPDrawUsagi(CGContextRef ctx, BOOL legPhase) {
-    UIColor *base = IPColor(0.99, 0.84, 0.30, 1.0);
-    UIColor *light = IPColor(1.00, 0.95, 0.72, 1.0);
-    UIColor *deep = IPColor(0.85, 0.66, 0.14, 1.0);
-    UIColor *inner = IPColor(1.00, 0.69, 0.72, 1.0);
-    UIColor *ink = IPColor(0.14, 0.10, 0.06, 1.0);
-    CGFloat swing = legPhase ? 1.4 : -1.4;
-    CGContextTranslateCTM(ctx, 0, legPhase ? -0.8 : 0.8);
+    UIColor *cream = IPColor(0.988, 0.953, 0.847, 1.0);
+    UIColor *ink = IPColor(0.290, 0.204, 0.173, 1.0);
+    UIColor *pink = IPColor(0.969, 0.694, 0.745, 1.0);
+    UIColor *blush = IPColor(0.980, 0.667, 0.714, 0.85);
+    CGContextTranslateCTM(ctx, 0, legPhase ? -0.6 : 0.6);
 
     IPDrawContactShadow(ctx);
 
-    // 两条长耳朵：一只立得高、一只歪一点，中间露粉色内耳
-    IPDrawCapsule(ctx, CGPointMake(-3.6, -21.4), 13.0, 7.0, 1.46, base);
-    IPDrawCapsule(ctx, CGPointMake(-3.6, -21.6), 9.0, 3.2, 1.46, inner);
-    IPDrawCapsule(ctx, CGPointMake(8.0, -21.8), 13.0, 6.6, 1.72, base);
-    IPDrawCapsule(ctx, CGPointMake(8.2, -22.0), 9.0, 3.0, 1.72, inner);
+    // 两只长耳朵：深色打底再叠米白和粉色内耳，做出吉伊卡哇那圈粗描边
+    const CGFloat earCx[2] = { -7.0, 5.6 };
+    const CGFloat earCy[2] = { -22.2, -22.6 };
+    const CGFloat earAng[2] = { 1.40, 1.68 };
+    for (int i = 0; i < 2; i++) {
+        IPDrawCapsule(ctx, CGPointMake(earCx[i], earCy[i]), 11.8, 6.6, earAng[i], ink);
+        IPDrawCapsule(ctx, CGPointMake(earCx[i], earCy[i]), 10.2, 5.0, earAng[i], cream);
+        IPDrawCapsule(ctx, CGPointMake(earCx[i], earCy[i]), 7.4, 2.6, earAng[i], pink);
+    }
 
-    // 身体（圆滚，比头小）
-    IPFillEllipseRect(ctx, CGRectMake(-9.0, -2.0, 18.0, 18.0), base);
-    IPFillEllipseRect(ctx, CGRectMake(-4.6, 3.0, 11.0, 12.0), light);
+    // 头身一颗：两块都先描深色边再填米白，接缝被后填的那块盖掉
+    IPFillEllipseRect(ctx, CGRectMake(-14.9, -22.5, 29.8, 22.6), ink);
+    IPFillEllipseRect(ctx, CGRectMake(-15.7, -7.1, 31.4, 24.8), ink);
+    IPFillEllipseRect(ctx, CGRectMake(-13.8, -21.4, 27.6, 20.4), cream);
+    IPFillEllipseRect(ctx, CGRectMake(-14.6, -6.0, 29.2, 22.6), cream);
 
-    // 头
-    IPFillEllipseRect(ctx, CGRectMake(-11.0, -19.0, 24.0, 22.0), base);
+    // 小脚
+    IPFillEllipseRect(ctx, CGRectMake(-9.5, 12.5, 8.2, 5.5), ink);
+    IPFillEllipseRect(ctx, CGRectMake(1.3, 12.5, 8.2, 5.5), ink);
+    IPFillEllipseRect(ctx, CGRectMake(-8.6, 13.4, 6.4, 3.6), cream);
+    IPFillEllipseRect(ctx, CGRectMake(2.2, 13.4, 6.4, 3.6), cream);
 
-    // 眼睛：大黑椭圆 + 白高光
-    IPFillEllipseRect(ctx, CGRectMake(0.2, -13.8, 6.0, 7.6), ink);
-    IPFillEllipseRect(ctx, CGRectMake(1.8, -12.6, 1.8, 2.0), IPColor(1, 1, 1, 0.95));
-    IPFillEllipseRect(ctx, CGRectMake(7.6, -13.6, 5.4, 7.2), ink);
-    IPFillEllipseRect(ctx, CGRectMake(9.0, -12.4, 1.6, 1.8), IPColor(1, 1, 1, 0.95));
+    // 小豆眼 + 高光
+    for (int i = 0; i < 2; i++) {
+        CGFloat ex = i == 0 ? -5.2 : 5.4;
+        IPFillEllipseRect(ctx, CGRectMake(ex - 2.0, -9.4, 4.0, 4.8), ink);
+        IPFillEllipseRect(ctx, CGRectMake(ex - 1.1, -8.6, 1.4, 1.4), IPColor(1, 1, 1, 0.92));
+    }
 
-    // 张嘴大叫（乌萨奇的招牌表情）
-    IPFillEllipseRect(ctx, CGRectMake(2.4, -4.2, 7.8, 6.6), ink);
-    IPFillEllipseRect(ctx, CGRectMake(4.4, -1.2, 4.6, 2.8), IPColor(0.95, 0.42, 0.46, 1.0));
+    // 腮红
+    IPFillEllipseRect(ctx, CGRectMake(-12.0, -4.6, 5.4, 3.0), blush);
+    IPFillEllipseRect(ctx, CGRectMake(6.6, -4.6, 5.4, 3.0), blush);
 
-    // 小手一上一下
-    IPDrawCapsule(ctx, CGPointMake(-8.6, -3.0), 9.0, 4.0, -0.7, base);
-    IPDrawCapsule(ctx, CGPointMake(9.4, 1.6), 8.0, 3.8, 0.8, base);
+    // ω 嘴：两个小下弯拼起来
+    IPStrokeQuadCurve(ctx, CGPointMake(-3.0, -3.2), CGPointMake(-1.5, -0.4),
+                      CGPointMake(0.0, -3.2), ink, 0.75);
+    IPStrokeQuadCurve(ctx, CGPointMake(0.0, -3.2), CGPointMake(1.5, -0.4),
+                      CGPointMake(3.0, -3.2), ink, 0.75);
 
-    // 脚
-    IPStrokeSegment(ctx, CGPointMake(-3.4, 12.0), CGPointMake(-3.4 + swing, 16.2), deep, 1.3);
-    IPStrokeSegment(ctx, CGPointMake(3.4, 12.0), CGPointMake(3.4 - swing, 16.2), deep, 1.3);
-    IPFillEllipseRect(ctx, CGRectMake(-3.4 + swing - 3.0, 15.0, 6.4, 3.0), deep);
-    IPFillEllipseRect(ctx, CGRectMake(3.4 - swing - 3.0, 15.0, 6.4, 3.0), deep);
+    // 两只小手
+    IPFillEllipseRect(ctx, CGRectMake(-16.2, 1.0, 3.8, 4.2), ink);
+    IPFillEllipseRect(ctx, CGRectMake(-15.6, 1.6, 2.6, 3.0), cream);
+    IPFillEllipseRect(ctx, CGRectMake(12.6, 1.2, 3.8, 4.2), ink);
+    IPFillEllipseRect(ctx, CGRectMake(13.2, 1.8, 2.6, 3.0), cream);
 }
 
 // 奶龙：奶黄圆脑袋（没有耳朵）+ 奶油大肚皮 + 圆绿眼 + 橙爪尖
