@@ -19,7 +19,7 @@ static BOOL gIPPig = NO;
 static BOOL gIPDino = NO;
 // 十二生肖（0 鼠 … 11 猪），和 IPPetArt.h 的编号一一对应
 static BOOL gIPZodiac[12];
-// 热门宠物（0 卡皮巴拉 1 线条小狗 2 柴犬 3 胖橘猫 4 大熊猫 5 小黄鸭）
+// 热门宠物（0 卡皮巴拉 1 线条小狗 2 柴犬 3 胖橘猫 4 大熊猫 5 小黄鸭 6 乌萨奇 7 奶龙 8 奶蛋）
 static BOOL gIPHot[IPPetStyleHotCount];
 static BOOL gIPSimulatedIsland = YES;
 static BOOL gIPUseCustomImage = NO;

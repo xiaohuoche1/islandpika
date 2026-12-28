@@ -8,9 +8,9 @@ static const NSInteger IPPetStylePig = 1;
 static const NSInteger IPPetStyleCustom = 2;
 static const NSInteger IPPetStyleDino = 3;
 static const NSInteger IPPetStyleZodiacBase = 4;   // 4..15 十二生肖
-static const NSInteger IPPetStyleHotBase = 16;     // 16..21 热门宠物
-static const NSInteger IPPetStyleHotCount = 6;
-static const NSInteger IPPetStyleCount = 22;
+static const NSInteger IPPetStyleHotBase = 16;    // 16..24 热门宠物（9 只）
+static const NSInteger IPPetStyleHotCount = 9;
+static const NSInteger IPPetStyleCount = 25;
 
 NS_INLINE UIColor *IPPetColor(CGFloat r, CGFloat g, CGFloat b, CGFloat a) {
     return [UIColor colorWithRed:r green:g blue:b alpha:a];

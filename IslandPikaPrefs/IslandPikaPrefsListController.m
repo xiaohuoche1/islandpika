@@ -61,9 +61,9 @@ forRowAtIndexPath:(NSIndexPath *)indexPath;
 
 - (NSArray<NSString *> *)changelogForVersion:(NSString *)version {
     if ([version isEqualToString:@"1.8.0"]) {
-        return @[ @"新增「热门宠物」分组：卡皮巴拉、线条小狗、柴犬、胖橘猫、大熊猫、小黄鸭，六只各一个开关",
-                  @"热门宠物同样排成三列卡片，带预览图，两行六只一排排好，放在小恐龙下面",
-                  @"每只都是纯代码矢量绘制：水豚头顶柚子、线条小狗黑描边、熊猫抱竹子、小黄鸭翘尾巴" ];
+        return @[ @"新增九只热门宠物：卡皮巴拉、线条小狗、柴犬、胖橘猫、大熊猫、小黄鸭、乌萨奇、奶龙、奶蛋，各一个开关",
+                  @"这九只不单独分组，直接接在「宠物」那组里，皮卡丘、开心猪、小恐龙、自定义图片后面，一排三列排满五行，每张卡前面带预览图",
+                  @"每只都是纯代码矢量绘制：水豚头顶柚子、线条小狗黑描边、熊猫抱竹子、小黄鸭翘尾巴、乌萨奇长耳朵张嘴大叫、奶龙没有耳朵只有大绿眼配奶油肚皮、奶蛋就是一颗黄蛋" ];
     }
     if ([version isEqualToString:@"1.7.1"]) {
         return @[ @"重画虎：琥珀色眼睛、白吻部、前额「王」字上移，身上虎纹加深，不再像花猫",
@@ -266,6 +266,20 @@ forRowAtIndexPath:(NSIndexPath *)indexPath;
                 @"on": @(on),
             }];
         }
+        // 热门宠物直接接在这一组后面（用户要求放进「皮卡丘那个板块」，不再单独分组）
+        NSArray<NSString *> *hotTitles = @[ @"卡皮巴拉", @"线条小狗", @"柴犬", @"胖橘猫", @"大熊猫",
+                                            @"小黄鸭", @"乌萨奇", @"奶龙", @"奶蛋" ];
+        for (NSInteger i = 0; i < (NSInteger)hotTitles.count; i++) {
+            NSString *key = [NSString stringWithFormat:@"hot%ldEnabled", (long)i];
+            NSInteger style = IPPetStyleForHot(i);
+            [items addObject:@{
+                @"style": @(style),
+                @"key": key,
+                @"title": hotTitles[(NSUInteger)i],
+                @"image": [self ipPreviewForStyle:style] ?: [UIImage new],
+                @"on": @([self ipPrefBoolForKey:key fallback:NO]),
+            }];
+        }
         return items;
     }
 
@@ -275,23 +289,6 @@ forRowAtIndexPath:(NSIndexPath *)indexPath;
         for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
             NSString *key = [NSString stringWithFormat:@"zodiac%ldEnabled", (long)i];
             NSInteger style = IPPetStyleForZodiac(i);
-            [items addObject:@{
-                @"style": @(style),
-                @"key": key,
-                @"title": titles[(NSUInteger)i],
-                @"image": [self ipPreviewForStyle:style] ?: [UIImage new],
-                @"on": @([self ipPrefBoolForKey:key fallback:NO]),
-            }];
-        }
-        return items;
-    }
-
-    if ([gridID isEqualToString:@"hot"]) {
-        NSArray<NSString *> *titles = @[ @"卡皮巴拉", @"线条小狗", @"柴犬",
-                                         @"胖橘猫", @"大熊猫", @"小黄鸭" ];
-        for (NSInteger i = 0; i < (NSInteger)titles.count; i++) {
-            NSString *key = [NSString stringWithFormat:@"hot%ldEnabled", (long)i];
-            NSInteger style = IPPetStyleForHot(i);
             [items addObject:@{
                 @"style": @(style),
                 @"key": key,
@@ -606,7 +603,7 @@ didFinishPickingMediaWithInfo:(NSDictionary<UIImagePickerControllerInfoKey, id> 
     CFPreferencesAppSynchronize((__bridge CFStringRef)kIPDomain);
     [self postPreferencesChanged];
     [self reloadSpecifiers];
-    [self showMessage:@"开关和数值都回到默认了，生肖全部关闭，自定义图片还留着（想清掉用上面的「清除自定义图片」）。"
+    [self showMessage:@"开关和数值都回到默认了，生肖和九只热门宠物全部关闭，自定义图片还留着（想清掉用上面的「清除自定义图片」）。"
                  title:@"已恢复默认设置"];
 }
 

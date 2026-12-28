@@ -7,668 +7,694 @@
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>总开关</string>
 			<key>footerText</key>
 			<string>关闭后所有宠物立即隐藏，不需要注销。</string>
+			<key>label</key>
+			<string>总开关</string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>启用灵动岛宠物</string>
-			<key>key</key>
-			<string>enabled</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
 			<key>PostNotification</key>
 			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>key</key>
+			<string>enabled</string>
+			<key>label</key>
+			<string>启用灵动岛宠物</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>宠物</string>
 			<key>footerText</key>
 			<string>每只宠物一张卡：前面是它的样子，下面一个开关，点卡片也能开关。可以同时开好几只，也可以只留一只。</string>
+			<key>label</key>
+			<string>宠物</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>宠物</string>
-			<key>key</key>
-			<string>ipGridPets</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
 			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>ipGrid</key>
 			<string>pets</string>
+			<key>ipGridStart</key>
+			<integer>0</integer>
+			<key>key</key>
+			<string>ipGridPets</string>
+			<key>label</key>
+			<string>宠物</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>ipGrid</key>
+			<string>pets</string>
+			<key>ipGridStart</key>
+			<integer>3</integer>
+			<key>key</key>
+			<string>ipGridPets</string>
+			<key>label</key>
+			<string>宠物</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>ipGrid</key>
+			<string>pets</string>
+			<key>ipGridStart</key>
+			<integer>6</integer>
+			<key>key</key>
+			<string>ipGridPets</string>
+			<key>label</key>
+			<string>宠物</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>ipGrid</key>
+			<string>pets</string>
+			<key>ipGridStart</key>
+			<integer>9</integer>
+			<key>key</key>
+			<string>ipGridPets</string>
+			<key>label</key>
+			<string>宠物</string>
+		</dict>
+		<dict>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>ipGrid</key>
+			<string>pets</string>
+			<key>ipGridStart</key>
+			<integer>12</integer>
+			<key>key</key>
+			<string>ipGridPets</string>
+			<key>label</key>
+			<string>宠物</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>十二生肖</string>
 			<key>footerText</key>
 			<string>鼠牛虎兔龙蛇马羊猴鸡狗猪，十二只都是纯代码画的，一只一个开关。十几只一起开也不会叠在一起。</string>
+			<key>label</key>
+			<string>十二生肖</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>十二生肖</string>
-			<key>key</key>
-			<string>ipGridZodiac0</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
 			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>ipGrid</key>
 			<string>zodiac</string>
 			<key>ipGridStart</key>
 			<integer>0</integer>
+			<key>key</key>
+			<string>ipGridZodiac0</string>
+			<key>label</key>
+			<string>十二生肖</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>十二生肖</string>
-			<key>key</key>
-			<string>ipGridZodiac1</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
 			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>ipGrid</key>
 			<string>zodiac</string>
 			<key>ipGridStart</key>
 			<integer>3</integer>
+			<key>key</key>
+			<string>ipGridZodiac1</string>
+			<key>label</key>
+			<string>十二生肖</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>十二生肖</string>
-			<key>key</key>
-			<string>ipGridZodiac2</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
 			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>ipGrid</key>
 			<string>zodiac</string>
 			<key>ipGridStart</key>
 			<integer>6</integer>
+			<key>key</key>
+			<string>ipGridZodiac2</string>
+			<key>label</key>
+			<string>十二生肖</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>十二生肖</string>
-			<key>key</key>
-			<string>ipGridZodiac3</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
 			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>ipGrid</key>
 			<string>zodiac</string>
 			<key>ipGridStart</key>
 			<integer>9</integer>
+			<key>key</key>
+			<string>ipGridZodiac3</string>
+			<key>label</key>
+			<string>十二生肖</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>热门宠物</string>
-			<key>footerText</key>
-			<string>最近很火的六只：卡皮巴拉泡温泉、线条小狗、柴犬、胖橘猫、大熊猫、小黄鸭，各一个开关，可以随手换着养。</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>热门宠物</string>
-			<key>key</key>
-			<string>ipGridHot0</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
-			<key>ipGrid</key>
-			<string>hot</string>
-			<key>ipGridStart</key>
-			<integer>0</integer>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>热门宠物</string>
-			<key>key</key>
-			<string>ipGridHot3</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
-			<key>ipGrid</key>
-			<string>hot</string>
-			<key>ipGridStart</key>
-			<integer>3</integer>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>自定义图片</string>
 			<key>footerText</key>
 			<string>点「从相册选择图片」打开系统相册。如果相册在这个界面打不开，就在「照片」里长按图片选「拷贝」，再点「从剪贴板使用图片」。建议用透明底 PNG。</string>
+			<key>label</key>
+			<string>自定义图片</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>chooseCustomImage:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>从相册选择图片</string>
-			<key>action</key>
-			<string>chooseCustomImage:</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>usePastedImage:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>从剪贴板使用图片</string>
-			<key>action</key>
-			<string>usePastedImage:</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>clearCustomImage:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>清除自定义图片</string>
-			<key>action</key>
-			<string>clearCustomImage:</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>速度</string>
 			<key>footerText</key>
 			<string>数值越大跑得越快，单位是每秒圈数。</string>
+			<key>label</key>
+			<string>速度</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>label</key>
-			<string>奔跑速度</string>
+			<key>default</key>
+			<real>0.3</real>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>lapsPerSecond</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<real>0.3</real>
-			<key>min</key>
-			<real>0.05</real>
+			<key>label</key>
+			<string>奔跑速度</string>
 			<key>max</key>
 			<real>0.8</real>
+			<key>min</key>
+			<real>0.05</real>
 			<key>showValue</key>
 			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>大小</string>
 			<key>footerText</key>
 			<string>1.0 是默认大小。</string>
+			<key>label</key>
+			<string>大小</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>label</key>
-			<string>宠物大小</string>
+			<key>default</key>
+			<real>1.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>sizeMultiplier</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<real>1.0</real>
-			<key>min</key>
-			<real>0.5</real>
+			<key>label</key>
+			<string>宠物大小</string>
 			<key>max</key>
 			<real>2.0</real>
+			<key>min</key>
+			<real>0.5</real>
 			<key>showValue</key>
 			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>互动</string>
 			<key>footerText</key>
 			<string>点一下宠物会跳一下，连点两下加速冲刺，长按让它停一会儿。插上充电线会跑到岛下面睡着，电量低于 20% 会走慢，放音乐时跟着节奏颠。</string>
+			<key>label</key>
+			<string>互动</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>点击互动</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>interactive</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>label</key>
+			<string>点击互动</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>充电睡觉</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>chargingSleep</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>label</key>
+			<string>充电睡觉</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>音乐加速</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>musicBoost</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>label</key>
+			<string>音乐加速</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>通知探头</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>notificationPeek</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>label</key>
+			<string>通知探头</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>锁屏充电宠物</string>
 			<key>footerText</key>
 			<string>插上充电线，宠物从锁屏底部游上来，头顶气泡显示电量，待着冒 ⚡；拔线或解锁就游走，只在锁屏出现。锁屏照样能划动。</string>
+			<key>label</key>
+			<string>锁屏充电宠物</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>启用锁屏充电宠物</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>chargePet</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<false/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>label</key>
+			<string>启用锁屏充电宠物</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>label</key>
-			<string>充电宠物大小</string>
+			<key>default</key>
+			<real>1.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>chargePetSize</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<real>1.0</real>
-			<key>min</key>
-			<real>0.5</real>
+			<key>label</key>
+			<string>充电宠物大小</string>
 			<key>max</key>
 			<real>2.0</real>
+			<key>min</key>
+			<real>0.5</real>
 			<key>showValue</key>
 			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>显示电量百分比</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>chargePetPercent</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>label</key>
+			<string>显示电量百分比</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>灵动岛律动边框</string>
 			<key>footerText</key>
 			<string>放音乐时沿灵动岛边框跑一圈流光和波形条，暂停自动熄灭；岛被撑大时边框跟着变。</string>
+			<key>label</key>
+			<string>灵动岛律动边框</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>启用律动边框</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>islandGlow</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<false/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>label</key>
+			<string>启用律动边框</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>流光</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>glowFlow</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>label</key>
+			<string>流光</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>波形条</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>glowBars</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>label</key>
+			<string>波形条</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>label</key>
-			<string>光晕宽度</string>
+			<key>default</key>
+			<real>3.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>glowWidth</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<real>3.0</real>
-			<key>min</key>
-			<real>1.0</real>
+			<key>label</key>
+			<string>光晕宽度</string>
 			<key>max</key>
 			<real>8.0</real>
+			<key>min</key>
+			<real>1.0</real>
 			<key>showValue</key>
 			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>label</key>
-			<string>光晕强度</string>
+			<key>default</key>
+			<real>1.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>glowIntensity</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<real>1.0</real>
-			<key>min</key>
-			<real>0.2</real>
+			<key>label</key>
+			<string>光晕强度</string>
 			<key>max</key>
 			<real>1.5</real>
+			<key>min</key>
+			<real>0.2</real>
 			<key>showValue</key>
 			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>label</key>
-			<string>律动速度</string>
+			<key>default</key>
+			<real>1.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>glowSpeed</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<real>1.0</real>
-			<key>min</key>
-			<real>0.3</real>
+			<key>label</key>
+			<string>律动速度</string>
 			<key>max</key>
 			<real>3.0</real>
+			<key>min</key>
+			<real>0.3</real>
 			<key>showValue</key>
 			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>桌面乱跑宠物</string>
 			<key>footerText</key>
 			<string>小宠物在桌面各处乱跑，走到边转身，偶尔坐下歇会儿；点它跳一下，拖它跟着手指走，松手跑掉。除宠物本身外触摸全部穿透，不挡图标。</string>
+			<key>label</key>
+			<string>桌面乱跑宠物</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>启用桌面宠物</string>
-			<key>key</key>
-			<string>desktopPet</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
 			<false/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>key</key>
+			<string>desktopPet</string>
+			<key>label</key>
+			<string>启用桌面宠物</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>label</key>
-			<string>桌面宠物大小</string>
+			<key>default</key>
+			<real>1.0</real>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>desktopPetSize</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<real>1.0</real>
-			<key>min</key>
-			<real>0.5</real>
+			<key>label</key>
+			<string>桌面宠物大小</string>
 			<key>max</key>
 			<real>2.0</real>
+			<key>min</key>
+			<real>0.5</real>
 			<key>showValue</key>
 			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>label</key>
-			<string>桌面宠物速度</string>
-			<key>key</key>
-			<string>desktopPetSpeed</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
 			<real>1.0</real>
-			<key>min</key>
-			<real>0.4</real>
-			<key>max</key>
-			<real>2.5</real>
-			<key>showValue</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>点按 / 拖拽互动</string>
-			<key>key</key>
-			<string>desktopPetTap</string>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
+			<key>key</key>
+			<string>desktopPetSpeed</string>
+			<key>label</key>
+			<string>桌面宠物速度</string>
+			<key>max</key>
+			<real>2.5</real>
+			<key>min</key>
+			<real>0.4</real>
+			<key>showValue</key>
 			<true/>
+		</dict>
+		<dict>
 			<key>PostNotification</key>
 			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>key</key>
+			<string>desktopPetTap</string>
+			<key>label</key>
+			<string>点按 / 拖拽互动</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>通知叼信</string>
 			<key>footerText</key>
 			<string>来通知时，宠物叼着信封从屏幕边跑进来，停两秒再跑走，不挡通知本身的点击。</string>
+			<key>label</key>
+			<string>通知叼信</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>启用通知叼信</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>notifyPet</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<false/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>label</key>
+			<string>启用通知叼信</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSliderCell</string>
-			<key>label</key>
-			<string>叼信宠物大小</string>
-			<key>key</key>
-			<string>notifyPetSize</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
 			<key>default</key>
 			<real>1.0</real>
-			<key>min</key>
-			<real>0.5</real>
-			<key>max</key>
-			<real>2.0</real>
-			<key>showValue</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
-		</dict>
-		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>从右侧进场</string>
-			<key>key</key>
-			<string>notifyPetFromRight</string>
 			<key>defaults</key>
 			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<false/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>key</key>
+			<string>notifyPetSize</string>
+			<key>label</key>
+			<string>叼信宠物大小</string>
+			<key>max</key>
+			<real>2.0</real>
+			<key>min</key>
+			<real>0.5</real>
+			<key>showValue</key>
+			<true/>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<false/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>key</key>
+			<string>notifyPetFromRight</string>
+			<key>label</key>
+			<string>从右侧进场</string>
+		</dict>
+		<dict>
+			<key>action</key>
+			<string>testNotifyPet:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>测试通知叼信</string>
-			<key>action</key>
-			<string>testNotifyPet:</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>自动避让</string>
 			<key>footerText</key>
 			<string>横屏和游戏里宠物容易跑出屏外，也会挡操作。默认自动收起（不动你的开关），退出后立刻回来。</string>
+			<key>label</key>
+			<string>自动避让</string>
 		</dict>
 		<dict>
+			<key>PostNotification</key>
+			<string>com.jiboteng.islandpika/preferences.changed</string>
 			<key>cell</key>
 			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>横屏时自动收起</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
 			<key>key</key>
 			<string>avoidLandscape</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
-			<key>PostNotification</key>
-			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>label</key>
+			<string>横屏时自动收起</string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>游戏时自动收起</string>
-			<key>key</key>
-			<string>avoidGame</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
 			<key>PostNotification</key>
 			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>key</key>
+			<string>avoidGame</string>
+			<key>label</key>
+			<string>游戏时自动收起</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>恢复默认</string>
 			<key>footerText</key>
 			<string>把开关和数值一键回到出厂默认，配好的速度、大小都会重置；自定义图片保留，想清掉用上面「清除自定义图片」。</string>
+			<key>label</key>
+			<string>恢复默认</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>resetAllSettings:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>恢复默认设置</string>
-			<key>action</key>
-			<string>resetAllSettings:</string>
 		</dict>
 		<dict>
 			<key>cell</key>
@@ -677,58 +703,58 @@
 			<string>其他</string>
 		</dict>
 		<dict>
-			<key>cell</key>
-			<string>PSSwitchCell</string>
-			<key>label</key>
-			<string>无灵动岛时显示模拟岛</string>
-			<key>key</key>
-			<string>simulatedIsland</string>
-			<key>defaults</key>
-			<string>com.jiboteng.islandpika</string>
-			<key>default</key>
-			<true/>
 			<key>PostNotification</key>
 			<string>com.jiboteng.islandpika/preferences.changed</string>
+			<key>cell</key>
+			<string>PSSwitchCell</string>
+			<key>default</key>
+			<true/>
+			<key>defaults</key>
+			<string>com.jiboteng.islandpika</string>
+			<key>key</key>
+			<string>simulatedIsland</string>
+			<key>label</key>
+			<string>无灵动岛时显示模拟岛</string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string></string>
 			<key>footerText</key>
 			<string>灵动岛宠物 1.8.0 · iOS 15.0–17.3.1 · 无根 / 隐根</string>
+			<key>label</key>
+			<string></string>
 		</dict>
 		<dict>
 			<key>cell</key>
 			<string>PSGroupCell</string>
-			<key>label</key>
-			<string>关于</string>
 			<key>footerText</key>
 			<string>装完不用注销，改完设置回桌面就能看到。</string>
+			<key>label</key>
+			<string>关于</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>joinQQGroup:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>加入 QQ 群</string>
-			<key>action</key>
-			<string>joinQQGroup:</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>showSponsor:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>赞助一下（喝杯饮料）</string>
-			<key>action</key>
-			<string>showSponsor:</string>
 		</dict>
 		<dict>
+			<key>action</key>
+			<string>addSource:</string>
 			<key>cell</key>
 			<string>PSButtonCell</string>
 			<key>label</key>
 			<string>添加季伯源</string>
-			<key>action</key>
-			<string>addSource:</string>
 		</dict>
 	</array>
 </dict>
